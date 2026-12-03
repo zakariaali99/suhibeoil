@@ -1,11 +1,18 @@
 """Each test guards a rule; names ending in _legacy were real bugs in the old system."""
 
+import io
+import sqlite3
 import uuid
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import timedelta
 from decimal import Decimal as D
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import skipUnless
 
 from django.core.cache import cache
+from django.core.management import call_command
 from django.db import connection
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
@@ -832,3 +839,15 @@ class ConcurrencyTests(TransactionTestCase):
         sale = self.sell()
         self.race(lambda: sv.void(user=self.owner, document=sale, reason="خطأ"))
         self.assertEqual(self.oil.stock(), (2, 200))
+
+
+class BackupTests(TransactionTestCase):
+    @skipUnless(connection.vendor == "sqlite", "SQLite only")
+    def test_copy_opens_and_holds_the_data(self):
+        Product.objects.create(name="زيت", retail_price=150)
+        with TemporaryDirectory() as folder, self.settings(BACKUP_DIR=folder, MEDIA_ROOT=f"{folder}/none"):
+            call_command("backup", stdout=io.StringIO())
+            [copy] = Path(folder).iterdir()
+            with closing(sqlite3.connect(copy)) as db:
+                self.assertEqual(db.execute("select name from shop_product").fetchall(), [("زيت",)])
+            self.assertEqual(copy.suffix, ".sqlite3")

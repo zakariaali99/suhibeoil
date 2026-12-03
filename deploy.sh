@@ -1,9 +1,10 @@
 #!/bin/sh
-# Run on the server: ~/suhaib-oil/deploy.sh [path to the virtualenv's python]
+# Run on the server: ~/oil-system/deploy.sh [path to the virtualenv's python]
 set -eu
 cd "$(dirname "$0")"
-PY="${1:-$(ls -d "$HOME"/virtualenv/suhaib-oil/backend/*/bin/python 2>/dev/null | tail -1)}"
+PY="${1:-$(ls -d "$HOME/virtualenv/$(basename "$PWD")"/backend/*/bin/python 2>/dev/null | tail -1)}"
 [ -x "$PY" ] || { echo "Python not found; pass its path." >&2; exit 1; }
+git checkout -- backend/passenger_wsgi.py  # cPanel writes its own over ours
 git pull --ff-only
 cd backend
 "$PY" -m pip install -q -r requirements.txt

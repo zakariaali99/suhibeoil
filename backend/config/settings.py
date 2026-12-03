@@ -39,8 +39,14 @@ TEMPLATES = [
 ROOT_URLCONF = "config.urls"
 WSGI_APPLICATION = "config.wsgi.application"
 
-# PostgreSQL only: SQLite sums money as floats and ignores row locks.
+# SQLite or PostgreSQL. SQLite has no row locks: each transaction takes the write lock from its
+# start and the others wait for it; money sums are rounded by shop.sums.
 DATABASES = {"default": env.db("DATABASE_URL")}
+if DATABASES["default"]["ENGINE"].endswith("sqlite3"):
+    DATABASES["default"] |= {
+        "OPTIONS": {"transaction_mode": "IMMEDIATE", "timeout": 20},
+        "TEST": {"NAME": BASE_DIR / "test.sqlite3"},  # in memory, threads would not wait
+    }
 
 AUTH_USER_MODEL = "shop.User"
 AUTH_PASSWORD_VALIDATORS = [

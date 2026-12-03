@@ -9,9 +9,11 @@ import uuid
 
 from django.contrib.auth.models import AbstractUser
 from django.db import models
-from django.db.models import F, Q, Sum, Value
+from django.db.models import F, Q, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+
+from .sums import Sum
 
 MONEY = {"max_digits": 14, "decimal_places": 3}  # 1 dinar = 1000 dirhams
 

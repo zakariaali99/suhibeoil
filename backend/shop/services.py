@@ -7,7 +7,7 @@ Locks are taken in one order (party, then products by id) to avoid deadlocks.
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.db import transaction
-from django.db.models import F, Sum
+from django.db.models import F
 from django.utils import timezone
 
 from . import settlement
@@ -24,6 +24,7 @@ from .models import (
     ProductPack,
     StockMovement,
 )
+from .sums import Sum
 
 Kind = Document.Kind
 ZERO = Decimal("0")

@@ -3,10 +3,11 @@
 from collections import defaultdict
 from decimal import Decimal
 
-from django.db.models import Q, Sum
+from django.db.models import Q
 from django.utils import timezone
 
 from .models import CashEntry, Document, Line, Party, PartyEntry, StockMovement
+from .sums import Sum
 
 Kind = Document.Kind
 ZERO = Decimal("0")

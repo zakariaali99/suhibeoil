@@ -5,7 +5,7 @@ import uuid
 from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
 from django.core.files.base import ContentFile
 from django.db import IntegrityError, transaction
-from django.db.models import F, Max, Q, Sum
+from django.db.models import F, Max, Q
 from django.db.models.functions import Abs
 from django.http import FileResponse, Http404
 from django.middleware.csrf import get_token
@@ -25,6 +25,7 @@ from rest_framework.views import exception_handler as drf_exception_handler
 from . import reports, services
 from . import serializers as sz
 from .models import Brand, Closing, Document, Grade, Party, Product, User, latin_digits, normalize_name
+from .sums import Sum
 
 Kind = Document.Kind
 SELLER_SEES = (Kind.SALE, Kind.RECEIPT)
