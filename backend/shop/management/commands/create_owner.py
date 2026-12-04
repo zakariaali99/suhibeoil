@@ -17,6 +17,8 @@ class Command(BaseCommand):
         if User.objects.filter(username=username).exists():
             raise CommandError("This username exists.")
         password = getpass("Password: ")
+        if not password:
+            raise CommandError("The password is empty.")
         if password != getpass("Again: "):
             raise CommandError("The two passwords differ.")
         try:

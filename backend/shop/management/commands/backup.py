@@ -14,7 +14,7 @@ KEEP = 30
 
 
 class Command(BaseCommand):
-    help = "Save the database and product pictures in BACKUP_DIR; keeps the newest 30. Run daily by cron."
+    help = "Save the database and product pictures in BACKUP_DIR; keeps the newest 30. Run weekly by cron."
 
     def handle(self, **options):
         folder = Path(settings.BACKUP_DIR)

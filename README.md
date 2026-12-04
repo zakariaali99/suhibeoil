@@ -24,7 +24,7 @@ First account: `.venv/bin/python manage.py create_owner <username>`.
 
 ## Backup
 
-Run daily by cron; keeps the newest 30 in `BACKUP_DIR` (database + product pictures):
+Run weekly by cron; keeps the newest 30 in `BACKUP_DIR` (database + product pictures):
 `cd backend && .venv/bin/python manage.py backup`. Copy them off the server too.
 Restore SQLite: stop the app, put the `.sqlite3` copy in place of the database file. PostgreSQL, into an empty database: `pg_restore --no-owner -d <database> <file>.dump`, then untar the media file beside `MEDIA_ROOT`.
 
@@ -43,7 +43,7 @@ run `npm run build` and commit it with every frontend change.
    later: cPanel replaces `passenger_wsgi.py` (`deploy.sh` restores ours).
 3. `mkdir -p ~/oil-data` (mode 700) for the database, pictures and backups; fill `backend/.env` (mode 600).
 4. `./deploy.sh`, then once: `cd backend && python manage.py create_owner <username>`.
-5. Cron, daily: `cd ~/oil-system/backend && <virtualenv>/bin/python manage.py backup`.
+5. Cron, weekly (`0 3 * * 5`): `cd ~/oil-system/backend && <virtualenv>/bin/python manage.py backup`.
 6. Over https check: login works, http redirects, `/api/products/` without login is refused. Then set `SECURE_HSTS_SECONDS=31536000`.
 
 Every update: `./deploy.sh`. It backs up first, and stops at the first error.

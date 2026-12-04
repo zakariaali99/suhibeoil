@@ -419,10 +419,16 @@ class ApiTests(Base):
             client.post("/api/login/", {"username": "seller", "password": "x"})
         new = "oil-drum-7781"
         self.assertEqual(here.post("/api/me/password/", {"old": "no", "new": new}).status_code, 400)
-        self.assertEqual(here.post("/api/me/password/", {"old": "x", "new": "123"}).status_code, 400)
+        self.assertEqual(here.post("/api/me/password/", {"old": "x", "new": ""}).status_code, 400)
         self.assertEqual(here.post("/api/me/password/", {"old": "x", "new": new}).status_code, 200)
         self.assertEqual(here.get("/api/me/").status_code, 200)
         self.assertEqual(there.get("/api/me/").status_code, 403)
+
+    def test_one_letter_password_is_allowed_and_works(self):
+        self.api.force_authenticate(self.owner)
+        made = self.api.post("/api/users/", {"username": "new", "password": "1", "role": "seller"}, format="json")
+        self.assertEqual(made.status_code, 201, made.data)
+        self.assertEqual(APIClient().post("/api/login/", {"username": "new", "password": "1"}).status_code, 200)
 
     def test_password_guessing_stops_even_from_many_addresses(self):
         codes = [APIClient().post("/api/login/", {"username": "owner", "password": "no"},
