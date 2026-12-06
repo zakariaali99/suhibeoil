@@ -12,7 +12,7 @@ export function usePeriod(initial: PeriodKey) {
     {key === "custom" && <div className="pair"><Field label="من" type="date" value={custom.start} set={(start) => setCustom({ ...custom, start })} max={today()} />
       <Field label="إلى" type="date" value={custom.end} set={(end) => setCustom({ ...custom, end })} max={today()} /></div>}</>;
   const label = key === "custom" ? `من ${range.start || "البداية"} إلى ${range.end || "اليوم"}` : NAMES[key];
-  return { ...range, label, pick };
+  return { ...range, label, pick, key, reset: () => setKey(initial) };
 }
 
 /** Only what was chosen, ready for a URL. */

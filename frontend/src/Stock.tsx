@@ -15,7 +15,7 @@ export function Stock({ nav }: { nav: ReactNode }) {
   const [open, setOpen] = useState(false);
   useBackButton(open, () => setOpen(false));
   const [sheet, setSheet] = useState<"" | "new" | "receive" | "lists">("");
-  const { q, setQ, shown: found, company, viscosity } = useFilters(products);
+  const { q, setQ, shown: found, filter, panel } = useFilters(products);
   const shown = [...found].sort((a, b) => Number(b.is_active) - Number(a.is_active) || urgency(a) - urgency(b));
   const product = products.find((p) => p.id === (picked ?? shown[0]?.id));
   return (
@@ -23,7 +23,7 @@ export function Stock({ nav }: { nav: ReactNode }) {
       {nav}
       <main className="main"><div className="wrap">
         <div className="top"><h1>المنتجات</h1>{owner && <div className="acts"><button className="chip on" onClick={() => setSheet("receive")}>وصلت بضاعة</button><button className="chip" onClick={() => setSheet("new")}>+ منتج جديد</button><button className="chip" onClick={() => setSheet("lists")}>الشركات واللزوجات</button></div>}</div>
-        <div className="finder"><div className="inline"><Search value={q} set={setQ} label="ابحث في البضاعة" />{company}</div>{viscosity}</div>
+        <div className="finder"><div className="inline"><Search value={q} set={setQ} label="ابحث في البضاعة" />{filter}</div>{panel}</div>
         <div className="list">{shown.map((p) => (
           <button key={p.id} className={"li" + (p.id === product?.id ? " on" : "")} onClick={() => { setPicked(p.id); setOpen(true); }}><Can p={p} />
             <span className="g"><b><ProductName name={p.title} grade={p.grade} /></b><span className="mute sm">{p.retail_price ? <>تجزئة <Money m={fromApi(p.retail_price)} /></> : "بلا سعر تجزئة"}</span></span>

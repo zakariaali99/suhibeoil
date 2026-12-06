@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Label, Product } from "./api";
 import { useApp, useSubmit } from "./app-context";
 import { normalizeName } from "./money";
-import { Choice, Field, Form, Sheet } from "./ui";
+import { Choice, Field, Form, Icon, Sheet } from "./ui";
 
 /** "5w30" finds "5W-30": letters and digits are what matters. */
 const squeeze = (text: string) => normalizeName(text).replace(/[\s\-–_.]/g, "");
@@ -19,13 +19,23 @@ export function useFilters(products: Product[], withEmpty = false) {
   const ofBrand = products.filter((p) => !brand || p.brand === brand);
   const grades = names(ofBrand.map((p) => p.grade));
   const shown = ofBrand.filter((p) => (!grade || p.grade === grade) && matchesProduct(p, q));
-  const company = brands.length > 0 && (brands.length > 1 || withEmpty) && (
-    <select className="pickbrand" aria-label="الشركة" value={brand} onChange={(e) => { setBrand(e.target.value); setGrade(""); }}>
-      <option value="">كل الشركات</option>{brands.map((b) => <option key={b}>{b}</option>)}</select>);
-  const viscosity = grades.length > 1 && <div className="chips" role="group" aria-label="اللزوجة">
-    <button className="chip" aria-pressed={!grade} onClick={() => setGrade("")}>الكل</button>
-    {grades.map((g) => <button key={g} className="chip" aria-pressed={grade === g} onClick={() => setGrade(grade === g ? "" : g)}><bdi dir="ltr">{g}</bdi></button>)}</div>;
-  return { q, setQ, shown, company, viscosity };
+  const [open, setOpen] = useState(false);
+  const active = (brand ? 1 : 0) + (grade ? 1 : 0);
+  const clear = () => { setBrand(""); setGrade(""); };
+  const hasBrands = brands.length > 1 || (withEmpty && brands.length > 0);
+  const filter = (hasBrands || grades.length > 1 || active > 0) && (
+    <button className={"chip sq has-count" + (active ? " on" : "")} aria-expanded={open} aria-label="تصفية بالشركة واللزوجة" onClick={() => setOpen(!open)}>
+      <Icon name="filter" />{active > 0 && <i className="count">{active}</i>}</button>);
+  const panel = open ? <div className="filters">
+    {hasBrands && <><h3>الشركة</h3><div className="chips" role="group" aria-label="الشركة">
+      <button className="chip" aria-pressed={!brand} onClick={() => { setBrand(""); setGrade(""); }}>الكل</button>
+      {brands.map((b) => <button key={b} className="chip" aria-pressed={brand === b} onClick={() => { setBrand(brand === b ? "" : b); setGrade(""); }}>{b}</button>)}</div></>}
+    {grades.length > 1 && <><h3>اللزوجة</h3><div className="chips" role="group" aria-label="اللزوجة">
+      <button className="chip" aria-pressed={!grade} onClick={() => setGrade("")}>الكل</button>
+      {grades.map((g) => <button key={g} className="chip" aria-pressed={grade === g} onClick={() => setGrade(grade === g ? "" : g)}><bdi dir="ltr">{g}</bdi></button>)}</div></>}
+    <div className="inline">{active > 0 && <button className="btn ghost" onClick={clear}>امسح الكل</button>}<button className="btn gold" onClick={() => setOpen(false)}>تم</button></div>
+  </div> : active > 0 && <div className="chips"><button className="chip on" onClick={clear} aria-label="امسح التصفية">{brand}{brand && grade && " · "}{grade && <bdi dir="ltr">{grade}</bdi>} ✕</button></div>;
+  return { q, setQ, shown, filter, panel };
 }
 
 export type ListName = "brands" | "grades";

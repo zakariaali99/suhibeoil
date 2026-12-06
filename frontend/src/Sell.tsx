@@ -31,7 +31,7 @@ export function Sell({ nav }: { nav: ReactNode }) {
   const total = cartTotal(lines);
   const party = parties.find((p) => p.id === cart.party) ?? null;
   const active = products.filter((p) => p.is_active);
-  const { q, setQ, shown: found, company, viscosity } = useFilters(active);
+  const { q, setQ, shown: found, filter, panel } = useFilters(active);
   const shown = [...found].sort((a, b) => Number(b.stock > 0) - Number(a.stock > 0));
   const unpriced = lines.find((l) => l.price === null);
   const oversold = lines.find((l) => unitsInCart(lines, l.product.id) > l.product.stock);
@@ -65,7 +65,7 @@ export function Sell({ nav }: { nav: ReactNode }) {
           <div className="seg" role="group" aria-label="نوع السعر">{(Object.keys(TIERS) as Tier[]).map((t) => (
             <button key={t} aria-pressed={cart.tier === t} onClick={() => setCart(setTier(cart, t))}>{TIERS[t]}</button>))}</div>
         </div>
-        <div className="finder"><div className="inline"><Search value={q} set={setQ} label="ابحث: 5W-30 أو شل" />{company}</div>{viscosity}</div>
+        <div className="finder"><div className="inline"><Search value={q} set={setQ} label="ابحث: 5W-30 أو شل" />{filter}</div>{panel}</div>
         {shown.length ? <div className="grid">{shown.map((p) => {
           const used = unitsInCart(lines, p.id), left = p.stock - used, price = unitPrice(p, cart.tier);
           return (

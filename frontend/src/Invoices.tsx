@@ -29,9 +29,11 @@ function DocList({ nav, side }: { nav: ReactNode; side: Side }) {
   const [sheet, setSheet] = useState<"" | "receipt" | "payment" | "receive">("");
   const [page, setPage] = useState<(DocPage & { loaded: number }) | null>(null);
   const [error, setError] = useState("");
-  const { start, end, pick, label } = usePeriod("all");
+  const { start, end, pick, label, key: period, reset } = usePeriod("all");
   useEffect(() => { const t = setTimeout(() => setSlowQ(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const invoice = kind === "sale" || kind === "purchase";
+  const statusName = invoice && status ? STATUSES.find(([k]) => k === status)?.[1] : "";
+  const active = (period !== "all" ? 1 : 0) + (statusName ? 1 : 0) + (account ? 1 : 0);
   const filters = (n?: number) => query({ kind, status: invoice ? status : "", account, q: slowQ, start, end, ...(n ? { page: String(n) } : {}) });
   const first = "documents/" + filters(1);
   useEffect(() => {
@@ -54,12 +56,15 @@ function DocList({ nav, side }: { nav: ReactNode; side: Side }) {
             : <><button className="chip on" onClick={() => setSheet("receive")}>وصلت بضاعة</button><button className="chip" onClick={() => setSheet("payment")}>إيصال دفع</button><button className="chip" onClick={() => go("stock")}>المنتجات</button></>}
           {owner && <a className="chip filepick" href={"/api/documents/export/" + filters()} download>Excel</a>}</div></div>
         <div className="seg" role="group" aria-label="النوع">{KINDS[side].filter(([k]) => owner || k === "sale" || k === "receipt").map(([k, text]) => <button key={k} aria-pressed={kind === k} onClick={() => setKind(k)}>{text}</button>)}</div>
-        <div className="finder"><div className="inline"><Search value={q} set={setQ} label={side === "sales" ? "اسم أو هاتف أو رقم أو صنف" : "مورد أو رقم فاتورته أو صنف"} /><button className={"chip sq" + (account ? " on" : "")} aria-expanded={more} aria-label="تصفية بطريقة الدفع" onClick={() => setMore(!more)}><Icon name="filter" /></button></div>
-          {more && <div className="bal"><Choice label="طريقة الدفع" value={account} set={setAccount} options={[["", "الكل"], ...ACCOUNTS]} /></div>}
-          {pick}
-          {invoice && <div className="chips" role="group" aria-label="السداد">{STATUSES.map(([k, text]) => <button key={k} className="chip" aria-pressed={status === k} onClick={() => setStatus(k)}>{text}</button>)}</div>}</div>
+        <div className="finder"><div className="inline"><Search value={q} set={setQ} label={side === "sales" ? "اسم أو هاتف أو رقم أو صنف" : "مورد أو رقم فاتورته أو صنف"} /><button className={"chip sq has-count" + (active ? " on" : "")} aria-expanded={more} aria-label="تصفية" onClick={() => setMore(!more)}><Icon name="filter" />{active > 0 && <i className="count">{active}</i>}</button></div>
+          {more && <div className="filters">
+            <h3>الفترة</h3>{pick}
+            {invoice && <><h3>السداد</h3><div className="chips" role="group" aria-label="السداد">{STATUSES.map(([k, text]) => <button key={k} className="chip" aria-pressed={status === k} onClick={() => setStatus(k)}>{text}</button>)}</div></>}
+            <Choice label="طريقة الدفع" value={account} set={setAccount} options={[["", "الكل"], ...ACCOUNTS]} />
+            <div className="inline">{active > 0 && <button className="btn ghost" onClick={() => { reset(); setStatus(""); setAccount(""); }}>امسح الكل</button>}<button className="btn gold" onClick={() => setMore(false)}>تم</button></div>
+          </div>}</div>
         {error && <p className="warn">{error}</p>}
-        {page && <><p className="row sm mute"><span><Num v={page.count} /> {invoice ? "فاتورة" : "إيصال"}{(start || end) && `، ${label}`}</span>{invoice && status !== "voided" && <span>المجموع <Money m={fromApi(page.totals.total)} />، الباقي <b className={fromApi(page.totals.remaining) ? "bad" : "good"}><Money m={fromApi(page.totals.remaining)} /></b></span>}</p>
+        {page && <><p className="row sm mute"><span><Num v={page.count} /> {invoice ? "فاتورة" : "إيصال"}{(start || end) && `، ${label}`}{statusName && `، ${statusName}`}{account && `، ${ACCOUNTS.find(([k]) => k === account)?.[1]}`}</span>{invoice && status !== "voided" && <span>المجموع <Money m={fromApi(page.totals.total)} />، الباقي <b className={fromApi(page.totals.remaining) ? "bad" : "good"}><Money m={fromApi(page.totals.remaining)} /></b></span>}</p>
           <div className="list">{page.results.map((d) => <DocRow key={d.id} d={d} open={() => openDoc(d.id)} />)}{!page.results.length && <p className="li mute">لا شيء بهذا الاختيار.</p>}</div>
           {page.next && <button className="btn" onClick={() => void loadMore()}>اعرض أكثر</button>}</>}
       </div></main>
