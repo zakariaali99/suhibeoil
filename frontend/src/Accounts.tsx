@@ -6,7 +6,7 @@ import { useBackButton } from "./phone";
 import { PartyForm } from "./PartyForm";
 import { ReceiptSheet } from "./Receipt";
 import { StatementSheet } from "./Statement";
-import { Back, Choice, Field, Form, Money, Num, Search, Sheet, Status, WhenField } from "./ui";
+import { Back, BigMoney, Choice, Field, Form, Money, Num, Search, Sheet, Status, WhenField } from "./ui";
 
 const TALK: Record<string, string> = {
   sale: "أخذ بضاعة، فاتورة", sale_return: "أرجع بضاعة، مرتجع", purchase: "جاءت منه بضاعة، شراء", purchase_return: "رجّعنا له بضاعة، مرتجع",
@@ -35,10 +35,10 @@ export function Accounts({ nav }: { nav: ReactNode }) {
     <div className={"app" + (party ? "" : " solo") + (open ? " open" : "")}>
       {nav}
       <main className="main"><div className="wrap">
-        <div className="top"><h1>الحسابات</h1><button className="chip" onClick={() => setAdding(true)}>+ اسم جديد</button></div>
+        <div className="top"><h1>الديون والحسابات</h1><button className="chip on" onClick={() => setAdding(true)}>+ زبون أو مورد</button></div>
         {owner && <div className="sum">
-          <button aria-pressed={side === "us"} onClick={() => { setSide("us"); setPicked(null); }}>لنا عند الناس<span className="good"><Money m={sum(1)} /></span></button>
-          <button aria-pressed={side === "them"} onClick={() => { setSide("them"); setPicked(null); }}>علينا للناس<span className="bad"><Money m={sum(-1)} /></span></button></div>}
+          <button aria-pressed={side === "us"} onClick={() => { setSide("us"); setPicked(null); }}>لنا عند الناس<span className="good"><BigMoney m={sum(1)} /></span></button>
+          <button aria-pressed={side === "them"} onClick={() => { setSide("them"); setPicked(null); }}>علينا للناس<span className="bad"><BigMoney m={sum(-1)} /></span></button></div>}
         <Search value={q} set={setQ} label="ابحث بالاسم أو الهاتف" />
         <div className="list">{shown.map((p) => {
           const b = fromApi(p.balance), v = sign * b;
@@ -47,13 +47,13 @@ export function Accounts({ nav }: { nav: ReactNode }) {
             <span className="end">{v > 0 ? <span className={"amt " + (sign > 0 ? "good" : "bad")}><Money m={v} /></span> : v < 0 ? <span className="mute sm">{sign > 0 ? "له" : "عليه"} <Money m={-v} /></span> : <span className="mute">خالص</span>}</span></button>;
         })}{!shown.length && <p className="li mute">{q ? "لا يوجد أحد بهذا الاسم." : "لا توجد أسماء بعد. أضف أول اسم."}</p>}</div>
       </div></main>
-      {party && <Account key={party.id} party={party} back={() => setOpen(false)} />}
+      {party && <Account key={party.id} party={party} shown={open} back={() => setOpen(false)} />}
       {adding && <PartyForm supplier={side === "them"} onClose={() => setAdding(false)} onSaved={(p) => { setAdding(false); setSide(p.is_customer ? "us" : "them"); show(p.id); }} />}
     </div>
   );
 }
 
-function Account({ party, back }: { party: Party; back: () => void }) {
+function Account({ party, shown, back }: { party: Party; shown: boolean; back: () => void }) {
   const { owner, openDoc, version } = useApp();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -64,7 +64,8 @@ function Account({ party, back }: { party: Party; back: () => void }) {
     api<Row[]>(`parties/${party.id}/statement/`).then((r) => { if (live) { setRows(r); setFailed(false); } }, () => live && setFailed(true));
     return () => { live = false; };
   }, [party.id, version]);
-  useEffect(() => { body.current?.scrollTo(0, body.current.scrollHeight); }, [rows]);
+  // On a phone the panel is hidden until opened, and a hidden box has no height to scroll to.
+  useEffect(() => { body.current?.scrollTo(0, body.current.scrollHeight); }, [rows, shown]);
   const b = fromApi(party.balance);
   const hasOpening = rows?.some((r) => r.kind === "opening_balance" && !r.voided);
   let day = "";

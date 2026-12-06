@@ -1,10 +1,13 @@
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type InputHTMLAttributes, type ReactNode } from "react";
 import { useApp } from "./app-context";
-import { plain, today as todayDate, type Mills } from "./money";
-import type { Product } from "./api";
+import { fromApi, normalizeName, plain, today as todayDate, type Mills } from "./money";
+import type { Position, Product } from "./api";
 import { isTouch, useBackButton } from "./phone";
 
-export const Money = ({ m }: { m: Mills }) => <span className="n">{plain(m)} <small>د.ل</small></span>;
+/** The number is its own left-to-right island, so a minus stays in front of it. */
+export const Money = ({ m }: { m: Mills }) => <span className="n"><bdi dir="ltr">{plain(m)}</bdi> <small>د.ل</small></span>;
+/** A big amount in a box: the more digits, the smaller, so it never leaves the box (whose width is the container). */
+export const BigMoney = ({ m }: { m: Mills }) => <span className="big-money" style={{ "--len": plain(m).length + 3 } as CSSProperties}><Money m={m} /></span>;
 export const Num = ({ v }: { v: number }) => <span className="n">{v}</span>;
 
 const OIL: [RegExp, string][] = [
@@ -42,7 +45,7 @@ export function Can({ p, className = "" }: { p: Pick<Product, "grade" | "unit" |
 }
 
 /** The mark keeps "5W-30" readable after an Arabic name. */
-export const ProductName = ({ name, grade }: { name: string; grade: string }) => <>{name}{grade && ` ‎${grade}`}</>;
+export const ProductName = ({ name, grade }: { name: string; grade: string }) => <>{name}{grade && <> <bdi dir="ltr" className="nw">{grade}</bdi></>}</>;
 
 const PATHS = {
   sell: "M4 5h2l2 10h10l2-7H7M9 20h.01M17 20h.01", accounts: "M4 5h16v11H11l-4 4v-4H4zM8 9h8M8 12h5",
@@ -51,6 +54,9 @@ const PATHS = {
   invoices: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", filter: "M4 6h16M7 12h10M10 18h4",
   eye: "M2 12q4-7 10-7t10 7q-4 7-10 7T2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", hide: "M2 12q4-7 10-7t10 7q-4 7-10 7T2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM4 3l16 18",
   user: "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21q1-6 8-6t8 6",
+  home: "M3 11l9-7 9 7M5 9.5V20h14V9.5M10 20v-6h4v6", purchases: "M2 6h12v10H2zM14 10h4l3 3v3h-7zM6 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM17 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z",
+  reports: "M3 17l6-6 4 4 8-8M15 7h6v6", plus: "M12 5v14M5 12h14", box: "M3 7l9-4 9 4v10l-9 4-9-4zM3 7l9 4 9-4M12 11v10",
+  wallet: "M3 7h15a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3H3zM3 7V5h13v2M16 13h2", drawer: "M3 6h18v12H3zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
 };
 export const Icon = ({ name }: { name: keyof typeof PATHS }) => (
   <svg viewBox="0 0 24 24" width="24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>
@@ -59,16 +65,71 @@ export const Brand = () => (
   <div className="brand"><img src="/logo.svg" alt="" />صهيب للزيوت</div>
 );
 
-export function Sheet({ title, onClose, locked, children }: { title: ReactNode; onClose: () => void; locked?: boolean; children: ReactNode }) {
+/** dirty: something was typed, so closing by a stray tap asks first instead of losing it. */
+export function Sheet({ title, onClose, locked, dirty, children }: { title: ReactNode; onClose: () => void; locked?: boolean; dirty?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const ask = useRef<HTMLDivElement>(null);
+  const [asking, setAsking] = useState(false);
   useEffect(() => { if (!ref.current!.open) ref.current!.showModal(); }, []);
-  const close = () => { if (!locked) onClose(); };
+  useEffect(() => { if (asking) ask.current?.scrollIntoView({ block: "nearest" }); }, [asking]);
+  const close = () => {
+    if (locked) return;
+    if (dirty && !asking) return setAsking(true);
+    onClose();
+  };
   useBackButton(true, close);
   return (
     <dialog ref={ref} onCancel={(e) => { e.preventDefault(); close(); }} onClick={(e) => { if (e.target === ref.current) close(); }}>
       <div className="dh"><h2>{title}</h2><button type="button" className="x" aria-label="إغلاق" disabled={locked} onClick={close}>×</button></div>
-      <div className="db">{children}</div>
+      <div className="db">
+        {asking && <div className="warn ask" ref={ask} role="alert"><span>تخرج ويضيع ما كتبته؟</span><div className="acts"><button type="button" className="chip" onClick={() => setAsking(false)}>أكمل الكتابة</button><button type="button" className="chip" onClick={onClose}>نعم، اخرج</button></div></div>}
+        {children}</div>
     </dialog>
+  );
+}
+
+/**
+ * A question to answer before saving: the first press shows it, a second press on the same
+ * question saves. Change the input and the question changes, so it is asked again.
+ */
+export function useCheck(question: string) {
+  const [asked, setAsked] = useState("");
+  const shown = question && asked === question ? question : "";
+  return { shown, ok: () => { if (!question || shown) return true; setAsked(question); return false; } };
+}
+
+const PLACE: Record<string, string> = { cash: "الدرج", bank: "المصرف", card: "البطاقة" };
+/** Money leaving a place that does not have it: allowed (a late entry), but never unnoticed. */
+export function shortOf(position: Position | null, account: string, amount: Mills): string {
+  if (!position || amount <= 0) return "";
+  const have = fromApi(position.cash[account]);
+  return amount > have ? `في ${PLACE[account]} ${plain(have)} د.ل فقط، وبعد هذه العملية يصير بالسالب. متأكد؟` : "";
+}
+
+export type Option = { id: string; name: string; hint?: ReactNode; search?: string };
+/** A long list to choose from by typing, with nothing chosen until the person chooses. */
+export function Picker({ label, value, set, options, placeholder, first, match }: {
+  label: ReactNode; value: string; set: (id: string) => void; options: Option[]; placeholder: string; first?: Option[];
+  match?: (id: string, q: string) => boolean;
+}) {
+  const id = useId();
+  const [q, setQ] = useState("");
+  const [open, setOpen] = useState(!value);
+  const all = [...(first ?? []), ...options];
+  const chosen = all.find((o) => o.id === value);
+  const words = normalizeName(q).split(" ").filter(Boolean);
+  const shown = options.filter((o) => match ? match(o.id, q) : words.every((w) => normalizeName(o.search ?? o.name).includes(w))).slice(0, 8);
+  if (chosen && !open) return (
+    <div className="f"><span>{label}</span><button type="button" className="picked" onClick={() => { setQ(""); setOpen(true); }}><span><b>{chosen.name}</b>{chosen.hint && <span className="sm mute">{chosen.hint}</span>}</span><span className="link sm">غيّر</span></button></div>
+  );
+  return (
+    <div className="f picker"><label htmlFor={id}>{label}</label>
+      <div className="search"><Icon name="find" /><input id={id} type="search" value={q} placeholder={placeholder} autoComplete="off" onChange={(e) => setQ(e.target.value)} /></div>
+      <div className="list">{(q ? [] : first ?? []).concat(shown).map((o) => <button type="button" key={o.id} className={"li short" + (o.id === value ? " on" : "")} onClick={() => { set(o.id); setOpen(false); }}>
+        <span className="g"><b>{o.name}</b>{o.hint && <span className="sm mute">{o.hint}</span>}</span></button>)}
+        {q && !shown.length && <p className="li short mute">لا يوجد بهذا الاسم.</p>}
+        {chosen && <button type="button" className="li short mute" onClick={() => setOpen(false)}>ابقَ على «{chosen.name}»</button>}</div>
+    </div>
   );
 }
 
@@ -102,14 +163,15 @@ export function Choice({ label, value, set, options }: { label: ReactNode; value
 }
 
 /** A form that says what is wrong, and keeps its fields frozen while an answer is uncertain. */
-export function Form({ error, busy, locked, button, onSubmit, children }: {
-  error: string; busy: boolean; locked?: boolean; button: ReactNode; onSubmit: () => void; children: ReactNode;
+export function Form({ error, busy, locked, button, onSubmit, warning, children }: {
+  error: string; busy: boolean; locked?: boolean; button: ReactNode; onSubmit: () => void; warning?: string; children: ReactNode;
 }) {
   return (
     <form noValidate style={{ display: "grid", gap: 14 }} onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
       <fieldset disabled={busy || locked}>{children}</fieldset>
       {error && <p className="err" role="alert">{error}</p>}
-      <button className="btn gold" disabled={busy}>{busy ? "لحظة…" : locked ? "أعد المحاولة" : button}</button>
+      {warning && !error && <p className="warn" role="alert">{warning}</p>}
+      <button className="btn gold" disabled={busy}>{busy ? "لحظة…" : locked ? "أعد المحاولة" : warning && !error ? "نعم، سجّل" : button}</button>
     </form>
   );
 }

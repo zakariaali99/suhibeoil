@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type ApiError, type Doc, type OpenDoc, type Party } from "./api";
-import { useApp, useSubmit } from "./app-context";
+import { useApp, usePosition, useSubmit } from "./app-context";
 import { fromApi, normalizeName, parseMoney, plain, toApi, today, type Mills } from "./money";
 import { share } from "./settle";
-import { ACCOUNTS, Choice, Field, Form, Money, Num, Search, Sheet, WhenField } from "./ui";
+import { ACCOUNTS, Choice, Field, Form, Money, Num, Search, Sheet, WhenField, shortOf, useCheck } from "./ui";
 
 type Kind = "receipt" | "payment";
 
@@ -54,19 +54,29 @@ function Amount({ kind, party, invoice, onClose, back }: { kind: Kind; party: Pa
   const text = typed ?? (sum ? String(sum / 1000) : "");
   const amount = parseMoney(text) ?? 0;
   const { shares, over } = share(amount, picks);
+  const position = usePosition();
+  const due = sign * fromApi(party.balance);
+  // Far more than he owes is most often an extra zero; a little more is an advance and needs no question.
+  const owes = due > 0 ? `${kind === "receipt" ? "عليه" : "له علينا"} ${plain(due)} د.ل فقط` : "حسابه خالص";
+  const check = useCheck(amount > Math.max(due, 0) * 1.5 + 1000
+    ? `${party.name} ${owes}، والزائد ${plain(amount - Math.max(due, 0))} د.ل يبقى ${kind === "receipt" ? "له" : "لنا عنده"} رصيداً. متأكد من المبلغ؟`
+    : kind === "payment" ? shortOf(position, account, amount) : "");
   function toggle(id: string) { setChosen((old) => old.includes(id) ? old.filter((x) => x !== id) : [...old, id]); setTyped(null); }
   function submit() {
     if (!amount) return setError("اكتب المبلغ، مثلاً 100");
+    if (!check.ok()) return setError("");
     void send<Doc>(kind + "s/", {
       party: party.id, amount: toApi(amount), account, notes, ...(owner && date !== today() ? { date } : {}),
       invoices: shares.map((s) => ({ document: s.id, amount: toApi(s.amount) })),
     }, (doc) => { toast(kind === "receipt" ? "سُجّل القبض" : "سُجّل الدفع"); onClose(); openDoc(doc.id); });
   }
-  return <Sheet title={`${kind === "receipt" ? "قبض من" : "دفع إلى"} ${party.name}`} onClose={onClose} locked={busy || locked}>
+  return <Sheet title={`${kind === "receipt" ? "قبض من" : "دفع إلى"} ${party.name}`} onClose={onClose} locked={busy || locked} dirty={typed !== null || !!notes}>
     {back && !locked && <button type="button" className="link" onClick={back}>غيّر الاسم</button>}
     {failed && <p className="warn">{failed}</p>}
-    <Form error={error} busy={busy || (!open && !failed)} locked={locked} button={amount ? <>{kind === "receipt" ? "اقبض" : "ادفع"} <Money m={amount} /></> : "سجّل"} onSubmit={submit}>
-      {!!open?.length && <div className="picks" role="group" aria-label="الفواتير المفتوحة"><b>أي فاتورة؟</b>
+    <Form error={error} busy={busy || (!open && !failed)} locked={locked} warning={check.shown} button={amount ? <>{kind === "receipt" ? "اقبض" : "ادفع"} <Money m={amount} /></> : "سجّل"} onSubmit={submit}>
+      <Field label="المبلغ" value={text} set={setTyped} money className="big" placeholder="0" autoFocus />
+      {!chosen.length && due > 0 && <button type="button" className="chip" onClick={() => setTyped(String(due / 1000))}>الحساب كله <Money m={due} /></button>}
+      {!!open?.length && <div className="picks" role="group" aria-label="الفواتير المفتوحة"><b>عن أي فاتورة؟</b>
         <button type="button" className="opt" aria-pressed={!chosen.length} onClick={() => { setChosen([]); setTyped(null); }}><i /><span><b>وزّع على الأقدم</b><span className="sm mute">النظام يكمّل الأقدم فالأقدم</span></span></button>
         {open.map(({ id, doc, remaining }) => {
           const s = shares.find((x) => x.id === id);
@@ -76,8 +86,6 @@ function Amount({ kind, party, invoice, onClose, back }: { kind: Kind; party: Pa
             <span className="end fix"><b><Money m={remaining} /></b>{remaining !== Math.abs(fromApi(doc.total)) && <span className="sm mute">من <Money m={Math.abs(fromApi(doc.total))} /></span>}</span></button>;
         })}</div>}
       {open?.length === 0 && <p className="mute">{kind === "receipt" ? "لا فواتير مفتوحة عليه. المبلغ يُحفظ له رصيداً." : "لا فواتير مفتوحة له. المبلغ يُحفظ لنا عنده."}</p>}
-      <Field label="المبلغ" value={text} set={setTyped} money className="big" placeholder="0" autoFocus />
-      {!chosen.length && sign * fromApi(party.balance) > 0 && <button type="button" className="chip" onClick={() => setTyped(String(sign * fromApi(party.balance) / 1000))}>الحساب كله <Money m={sign * fromApi(party.balance)} /></button>}
       {picks.length > 0 && over > 0 && <p className="sm mute">الزائد <Money m={over} /> {open!.length > picks.length ? "يذهب لأقدم فاتورة أخرى." : "يبقى رصيداً في الحساب."}</p>}
       <Choice label="كيف؟" value={account} set={setAccount} options={ACCOUNTS} />
       <WhenField value={date} set={setDate} />

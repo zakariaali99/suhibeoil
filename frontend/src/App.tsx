@@ -3,20 +3,22 @@ import { api, ApiError, setCsrf, type Label, type Me, type Party, type Product }
 import { AppContext } from "./app-context";
 import { Accounts } from "./Accounts";
 import { DocSheet } from "./Doc";
-import { Invoices } from "./Invoices";
+import { Home } from "./Home";
+import { Invoices, Purchases } from "./Invoices";
 import { Reports } from "./Reports";
 import type { Cart } from "./cart";
 import { Sell } from "./Sell";
 import { Stock } from "./Stock";
-import { Today } from "./Today";
 import { Brand, Field, Icon } from "./ui";
 
-const VIEWS = { sell: "بيع", invoices: "الفواتير", accounts: "الحسابات", stock: "البضاعة", today: "اليوم" } as const;
+// The bottom bar of the old system, kept: home, sell, invoices, purchases, debts. Products and
+// profit are opened from the home screen (and products sit in the side bar of a wide screen).
+const VIEWS = { home: "الرئيسية", sell: "بيع", invoices: "فواتير", purchases: "مشتريات", accounts: "ديون", stock: "البضاعة" } as const;
 type Tab = keyof typeof VIEWS;
-type View = Tab | "reports"; // opened from اليوم
+type View = Tab | "reports";
 const viewFromHash = (): View => {
   const name = location.hash.slice(1);
-  return name in VIEWS || name === "reports" ? (name as View) : "sell";
+  return name in VIEWS || name === "reports" ? (name as View) : "home";
 };
 
 export function Root() {
@@ -117,13 +119,13 @@ function Shop({ me }: { me: Me }) {
     return <div className="center"><p>{error || "نحضّر البضاعة والحسابات…"}</p>{error && <button className="chip" onClick={load}>أعد المحاولة</button>}</div>;
 
   const owner = me.role === "owner";
-  const Screen = { sell: Sell, invoices: Invoices, reports: owner ? Reports : Today, accounts: Accounts, stock: Stock, today: Today }[view];
+  const Screen = { home: Home, sell: Sell, invoices: Invoices, purchases: owner ? Purchases : Home, reports: owner ? Reports : Home, accounts: Accounts, stock: Stock }[view];
   return (
     <AppContext.Provider value={{ me, owner, products, parties, brands, grades, editSale, openParty, party, reload, toast, version, openDoc: setDocId, go }}>
       <Screen key={view + cartKey + (view === "accounts" ? party ?? "" : "")} nav={
         <nav className="nav" aria-label="الأقسام"><Brand />
-          {(Object.keys(VIEWS) as Tab[]).map((name) => (
-            <button key={name} className="tab" aria-current={view === name || (name === "today" && view === "reports") ? "page" : undefined} onClick={() => go(name)}><Icon name={name} />{VIEWS[name]}</button>
+          {(Object.keys(VIEWS) as Tab[]).filter((name) => owner || name !== "purchases").map((name) => (
+            <button key={name} className={"tab" + (name === "stock" ? " hide-phone" : "")} aria-current={view === name || (name === "home" && view === "reports") ? "page" : undefined} onClick={() => go(name)}><Icon name={name} />{VIEWS[name]}</button>
           ))}
         </nav>} />
       {docId && <DocSheet key={docId} id={docId} onClose={() => setDocId(null)} />}

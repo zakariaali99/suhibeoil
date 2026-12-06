@@ -3,7 +3,7 @@ import { api, type ApiError } from "./api";
 import { useApp, useSubmit } from "./app-context";
 import { fromApi, plain, shiftDays, today } from "./money";
 import { query, usePeriod } from "./Period";
-import { ACCOUNTS, Back, Field, Form, Money, Num, Sheet, copyText } from "./ui";
+import { ACCOUNTS, Back, BigMoney, Field, Form, Money, Num, Sheet, copyText } from "./ui";
 
 export type Profit = {
   sales: string; cost: string; gross_profit: string; expenses: string; net_profit: string; stock_differences: string; cash_differences: string;
@@ -40,15 +40,21 @@ export function Reports({ nav }: { nav: ReactNode }) {
   const m = (value?: string) => fromApi(value);
   const net = m(profit?.net_profit), sales = m(profit?.sales);
   const summary = profit && [`تقرير ${label}`, `المبيعات: ${plain(sales)}`, `المحصّل: ${plain(m(profit.collected))}`, `المصاريف: ${plain(m(profit.expenses))}`, `${net < 0 ? "الخسارة" : "الربح الصافي"}: ${plain(Math.abs(net))} د.ل`].join("\n");
-  const facts: [string, string | undefined][] = [["تكلفة ما بيع", profit?.cost], ["ربح البيع", profit?.gross_profit], ["المصاريف", profit?.expenses], ["فروق الجرد", profit?.stock_differences], ["فروق الدرج", profit?.cash_differences], ["دفعنا للموردين", profit?.paid_to_suppliers], ["سحب شخصي (خارج الربح)", profit?.drawings]];
+  // How the profit is made, in the order it is worked out: sales less what they cost, then the rest.
+  const steps: [string, number, string?][] = profit ? [
+    ["المبيعات", sales], ["تكلفة البضاعة المباعة", -m(profit.cost)], ["ربح البيع", m(profit.gross_profit), "sub"],
+    ["فروق الجرد وتصحيح الأسعار", m(profit.stock_differences)], ["فروق الدرج", m(profit.cash_differences)], ["المصاريف", -m(profit.expenses)],
+    [net < 0 ? "صافي الخسارة" : "صافي الربح", net, "end"],
+  ] : [];
   return <div className="app solo">{nav}<main className="main"><div className="wrap">
-    <div className="top"><div className="inline"><span className="show"><Back onClick={() => go("today")} /></span><h1>التقارير</h1></div>{summary && <button className="chip" onClick={() => void copyText(summary, toast)}>انسخ للواتساب</button>}</div>
+    <div className="top"><div className="inline"><span className="show"><Back onClick={() => go("home")} /></span><h1>الأرباح والتقارير</h1></div>{summary && <button className="chip" onClick={() => void copyText(summary, toast)}>انسخ للواتساب</button>}</div>
     <div className="bal">{pick}</div>
     {error && <p className="warn">{error}</p>}
-    {profit && <div className="sum three"><div>المبيعات<Money m={sales} /></div><div>المحصّل<Money m={m(profit.collected)} /></div>
-      <div>{net < 0 ? "الخسارة" : "الربح الصافي"}<span className={net < 0 ? "bad" : "good"}><Money m={Math.abs(net)} /></span>{sales > 0 && <span className="sm mute"><span className="n">{(100 * net / sales).toFixed(1)}%</span> من المبيعات</span>}</div></div>}
+    {profit && <div className="sum three"><div>المبيعات<BigMoney m={sales} /></div><div>المحصّل<BigMoney m={m(profit.collected)} /></div>
+      <div>{net < 0 ? "الخسارة" : "الربح الصافي"}<span className={net < 0 ? "bad" : "good"}><BigMoney m={Math.abs(net)} /></span>{sales > 0 && <span className="sm mute"><span className="n">{(100 * net / sales).toFixed(1)}%</span> من المبيعات</span>}</div></div>}
     <div className="two"><section>
-      {profit && <><h2>التفصيل</h2><dl className="bal facts">{facts.map(([name, value]) => <div key={name}><dt>{name}</dt><dd><Money m={m(value)} /></dd></div>)}</dl>
+      {profit && <><h2>كيف جاء الربح</h2><dl className="bal facts steps">{steps.map(([name, value, kind]) => <div key={name} className={kind}><dt>{name}</dt><dd className={kind === "end" ? (value < 0 ? "bad" : "good") : ""}>{!kind && value > 0 && name !== "المبيعات" ? "+ " : ""}<Money m={value} /></dd></div>)}</dl>
+        <h2>خارج الربح</h2><dl className="bal facts"><div><dt>مصروفك الشخصي (سحب)</dt><dd><Money m={m(profit.drawings)} /></dd></div><div><dt>دفعت للموردين</dt><dd><Money m={m(profit.paid_to_suppliers)} /></dd></div></dl>
         <h2>المحصّل حسب الطريقة</h2><dl className="bal facts">{ACCOUNTS.map(([k, name]) => <div key={k}><dt>{name}</dt><dd><Money m={m(profit.collected_by[k])} /></dd></div>)}</dl>
         {profit.expenses_by.length > 0 && <><h2>المصاريف حسب النوع</h2><dl className="bal facts">{profit.expenses_by.map((x) => <div key={x.category}><dt>{x.category}</dt><dd><Money m={m(x.total)} /></dd></div>)}</dl></>}</>}
     </section><section>
@@ -89,7 +95,7 @@ function Ageing() {
   return <><div className="top"><h2>أعمار الديون</h2>{!!rows?.length && <button className="chip" onClick={() => void copyText(text, toast)}>انسخ القائمة</button>}</div>
     <div className="seg">{([["us", "لنا عند الناس"], ["them", "علينا للموردين"]] as const).map(([k, t]) => <button key={k} aria-pressed={side === k} onClick={() => { setSide(k); setRows(null); }}>{t}</button>)}</div>
     {error && <p className="warn">{error}</p>}
-    {!!rows?.length && <div className="sum four">{AGES.map((name, i) => <div key={name}><span className="sm mute">{name}</span><span className={i > 1 && sums[i] ? "bad" : ""}><Money m={sums[i]} /></span></div>)}</div>}
+    {!!rows?.length && <div className="sum four">{AGES.map((name, i) => <div key={name}><span className="sm mute">{name}</span><span className={i > 1 && sums[i] ? "bad" : ""}><BigMoney m={sums[i]} /></span></div>)}</div>}
     <div className="list">{rows?.map((r) => { const worst = r.buckets.reduce((w, b, i) => (fromApi(b) ? i : w), 0); return (
       <button key={r.party} className="li" onClick={() => openParty(r.party, parties.find((p) => p.id === r.party))}><span className="av">{r.name[0]}</span><span className="g"><b>{r.name}</b><span className="sm mute">أقدمها <span className="n">{r.oldest}</span>{r.phone && <>، <bdi dir="ltr">{r.phone}</bdi></>}</span></span>
         <span className="end fix"><span className="amt"><Money m={fromApi(r.total)} /></span><span className={"badge " + ["paid", "partial", "unpaid", "unpaid"][worst]}>{AGES[worst]}</span></span></button>); })}

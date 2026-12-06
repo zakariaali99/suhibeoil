@@ -1,5 +1,5 @@
 export type Tier = "retail" | "wholesale" | "bulk";
-export type Pack = { id: string; name: string; size: number };
+export type Pack = { id: string; name: string; size: number; retail_price: string | null; wholesale_price: string | null; bulk_price: string | null };
 export type Product = {
   id: string; name: string; title: string; brand: string; brand_id: string | null; grade: string; grade_id: string | null;
   image: string | null; unit: string; retail_price: string | null;
@@ -17,12 +17,17 @@ export type Line = {
 };
 export type Doc = {
   id: string; kind: string; kind_name: string; number: number; date: string; party: string | null;
-  party_name: string | null; source: string | null; total: string; paid: string; category: string;
+  party_name: string | null; source: string | null; total: string; discount: string; paid: string; category: string;
   notes: string; created_by: string; created_at: string; voided_at: string | null; void_reason: string; lines: Line[];
   freight: string; remaining: string; status: "paid" | "partial" | "unpaid" | "voided" | null; account: string | null; counted: string | null;
   settlements?: { document: string; kind: string; kind_name: string; number: number; date: string; amount: string; created_by: string }[];
 };
 export type DocPage = { count: number; next: string | null; results: Doc[]; totals: { total: string; remaining: string } };
+export type Move = {
+  document: string; kind: string; kind_name: string; number: number; date: string; party: string | null;
+  quantity: number; packs: number; pack_name: string; unit_price: string; value: string; left: number;
+};
+export type Position = { owed_to_us: string; we_owe: string; stock_value: string; cash: Record<string, string> };
 export type OpenDoc = { id: string; kind: string; kind_name: string; number: number; date: string; total: string; remaining: string };
 export type Row = {
   document: string; kind: string; number: number; date: string; amount: string; is_reversal: boolean;

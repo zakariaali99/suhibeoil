@@ -14,6 +14,7 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [error, setError] = useState("");
   const [mode, setMode] = useState<"" | "void" | "copy" | "return" | "pay">("");
+  const [fixing, setFixing] = useState<Doc["lines"][number] | null>(null);
   useEffect(() => {
     let live = true;
     api<Doc>(`documents/${id}/`).then((d) => live && setDoc(d), (e: ApiError) => live && setError(e.message));
@@ -26,6 +27,7 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
     toast(missing ? `${missing} صنف لم يعد موجوداً، أضفه بنفسك` : "أُلغيت. صحّح النسخة وكمّل البيع"); editSale(cart);
   }} />;
   if (mode === "pay" && doc.party) return <ReceiptSheet kind={doc.kind === "purchase" || (doc.kind === "opening_balance" && fromApi(doc.total) < 0) ? "payment" : "receipt"} party={parties.find((p) => p.id === doc.party)} invoice={doc.id} onClose={() => setMode("")} />;
+  if (fixing) return <PriceFixSheet doc={doc} line={fixing} onClose={() => setFixing(null)} done={(fix) => { setFixing(null); toast("صُحّح السعر"); openDoc(fix.id); }} />;
   if (mode === "return") return <ReturnSheet doc={doc} onClose={() => setMode("")} done={(back) => { toast("سُجّل المرتجع"); openDoc(back.id); }} />;
 
   const party = parties.find((p) => p.id === doc.party);
@@ -35,7 +37,7 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
   const settlementOfWalkIn = !!doc.source && !doc.party;
   const text = [`صهيب للزيوت`, `${doc.kind_name} ${doc.number}، ${doc.date}`, doc.party_name ?? "",
     ...doc.lines.map((l) => `${l.packs} ${l.pack_name} ${l.product_name} ${l.product_grade}: ${plain(fromApi(l.total))}`),
-    `المجموع: ${plain(total)} د.ل`, ...settlements.map((x) => `${owed ? "" : "عن "}${invoiceText(x)}، ${x.date}: ${plain(fromApi(x.amount))}`),
+    ...(fromApi(doc.discount) ? [`خصم: ${plain(fromApi(doc.discount))}`] : []), `المجموع: ${plain(total)} د.ل`, ...settlements.map((x) => `${owed ? "" : "عن "}${invoiceText(x)}، ${x.date}: ${plain(fromApi(x.amount))}`),
     owed && !doc.voided_at ? `الباقي: ${plain(left)} د.ل` : ""].filter(Boolean).join("\n");
   const first = doc.lines[0] && products.find((p) => p.id === doc.lines[0].product);
   return (
@@ -44,8 +46,11 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
       {doc.voided_at && <p className="warn">ملغى: {doc.void_reason}</p>}
       <div className="slip">
         <div className="row"><b>{doc.party_name ?? (doc.kind === "sale" ? "زبون عابر" : doc.category)}</b><span className="mute n">{doc.date}</span></div>
-        {doc.lines.map((l) => <div className="row" key={l.id}><span><Num v={l.packs} /> {l.pack_name} <ProductName name={l.product_name} grade={l.product_grade} />{l.returned_packs > 0 && <span className="bad sm"> رجع <Num v={l.returned_packs} /></span>}</span>{doc.kind !== "adjustment" && <Money m={fromApi(l.total)} />}</div>)}
-        {doc.kind !== "adjustment" && <div className="row"><span>المجموع</span><b><Money m={total} /></b></div>}
+        {doc.lines.map((l) => <div className="row" key={l.id}><span><Num v={l.packs} /> {l.pack_name} <ProductName name={l.product_name} grade={l.product_grade} />{doc.kind === "price_fix" && <> بسعر <Money m={fromApi(l.unit_price)} /></>}{l.returned_packs > 0 && <span className="bad sm"> رجع <Num v={l.returned_packs} /></span>}
+          {owner && doc.kind === "purchase" && !doc.voided_at && <button className="link sm" onClick={() => setFixing(l)}>صحّح السعر</button>}</span>{doc.kind !== "adjustment" && <Money m={fromApi(l.total)} />}</div>)}
+        {fromApi(doc.discount) > 0 && <div className="row"><span>خصم</span><Money m={-fromApi(doc.discount)} /></div>}
+        {doc.kind === "price_fix" ? <div className="row"><span>الفرق</span><b><Money m={doc.lines.reduce((a, l) => a + fromApi(l.total), 0)} /></b></div>
+          : doc.kind !== "adjustment" && <div className="row"><span>المجموع</span><b><Money m={total} /></b></div>}
         {fromApi(doc.freight) > 0 && <div className="row"><span>نقل وجمارك، ضمن تكلفة البضاعة</span><Money m={fromApi(doc.freight)} /></div>}
         {doc.counted !== null && <div className="row"><span>عُدّ في الدرج</span><b><Money m={fromApi(doc.counted)} /></b></div>}
         {settlements.map((x) => <button className="row setl" key={x.document} onClick={() => openDoc(x.document)}><span>{owed ? "" : "عن "}{invoiceText(x)} <span className="sm mute"><span className="n">{x.date}</span>، {x.created_by}</span></span><b className="good"><Money m={fromApi(x.amount)} /></b></button>)}
@@ -74,7 +79,9 @@ function PrintPage({ doc }: { doc: Doc }) {
       <header><div><img src="/logo.svg" alt="" /><h1>صهيب للزيوت</h1><p>{doc.kind_name} رقم {doc.number}{doc.voided_at ? " (ملغى)" : ""}</p></div><div><p>{doc.date}</p><p>{doc.party_name ?? "زبون عابر"}</p></div></header>
       {doc.lines.length > 0 && <table><thead><tr><th>الصنف</th><th>العبوة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead>
         <tbody>{doc.lines.map((l) => <tr key={l.id}><td><ProductName name={l.product_name} grade={l.product_grade} /></td><td>{l.pack_name}</td><td>{l.packs}</td><td>{plain(fromApi(l.unit_price))}</td><td>{plain(fromApi(l.total))}</td></tr>)}</tbody></table>}
+      {fromApi(doc.discount) > 0 && <p>خصم: {plain(fromApi(doc.discount))} د.ل</p>}
       <p><b>المجموع: {plain(total)} د.ل</b></p>
+      {doc.notes && doc.kind === "sale" && <p>{doc.notes}</p>}
       {doc.settlements?.map((x) => <p key={x.document}>{doc.status ? "" : "عن "}{invoiceText(x)}، {x.date}: {plain(fromApi(x.amount))} د.ل</p>)}
       {doc.status && !doc.voided_at && <p><b>{left > 0 ? `الباقي: ${plain(left)} د.ل` : "خالصة"}</b></p>}
     </div>
@@ -90,6 +97,20 @@ function VoidSheet({ doc, copy, onClose, done }: { doc: Doc; copy?: boolean; onC
       <Field label="السبب" value={reason} set={setReason} autoFocus /></Form></Sheet>;
 }
 
+/** The supplier's real price, typed wrong at the time. The difference goes to his account and the cost. */
+function PriceFixSheet({ doc, line, onClose, done }: { doc: Doc; line: Doc["lines"][number]; onClose: () => void; done: (d: Doc) => void }) {
+  const { send, busy, locked, error, setError } = useSubmit();
+  const [price, setPrice] = useState("");
+  const m = price.trim() === "" ? null : parseMoney(price) ?? (/^\s*[0٠]+\s*$/.test(price) ? 0 : null);
+  const kept = line.packs - line.returned_packs;
+  return <Sheet title={`تصحيح سعر في شراء ${doc.number}`} onClose={onClose} locked={busy || locked} dirty={!!price}>
+    <p><Num v={line.packs} /> {line.pack_name} <ProductName name={line.product_name} grade={line.product_grade} />، سُجّلت بسعر <Money m={fromApi(line.unit_price)} /> للواحدة.</p>
+    <Form error={error} busy={busy} locked={locked} button="صحّح السعر" onSubmit={() => { if (m === null) return setError("اكتب السعر الصحيح."); void send<Doc>("price-fixes/", { line: line.id, unit_price: toApi(m) }, done); }}>
+      <Field label="السعر الصحيح للواحدة" value={price} set={setPrice} money className="big" placeholder="0" autoFocus />
+      {m !== null && <p className="sm mute">يتغير حساب {doc.party_name} بـ<Money m={(m - fromApi(line.unit_price)) * kept} /> إن لم يُصحَّح قبل الآن، وتتعدل تكلفة البضاعة، وما بيع منها يدخل فرقه في الربح.</p>}
+    </Form></Sheet>;
+}
+
 function ReturnSheet({ doc, onClose, done }: { doc: Doc; onClose: () => void; done: (d: Doc) => void }) {
   const { send, busy, locked, error, setError } = useSubmit();
   const [counts, setCounts] = useState<Record<string, string>>({});
@@ -97,7 +118,9 @@ function ReturnSheet({ doc, onClose, done }: { doc: Doc; onClose: () => void; do
   const [account, setAccount] = useState("cash");
   const sale = doc.kind === "sale";
   const lines = doc.lines.map((l) => ({ line: l, packs: parseCount(counts[l.id] || "0") }));
-  const value = lines.reduce((sum, { line, packs }) => sum + fromApi(line.unit_price) * (packs ?? 0), 0);
+  // A discount on the invoice lowered each line; the return is worth what was really paid.
+  const ratio = fromApi(doc.discount) ? fromApi(doc.total) / (fromApi(doc.total) + fromApi(doc.discount)) : 1;
+  const value = lines.reduce((sum, { line, packs }) => sum + Math.round(fromApi(line.unit_price) * ratio) * (packs ?? 0), 0);
   function submit() {
     if (lines.some(({ line, packs }) => packs === null || packs > line.packs - line.returned_packs)) return setError("راجع العدد، لا يزيد على الباقي.");
     const chosen = lines.filter((l) => l.packs);
@@ -115,6 +138,6 @@ function ReturnSheet({ doc, onClose, done }: { doc: Doc; onClose: () => void; do
         label={<span><ProductName name={l.product_name} grade={l.product_grade} /> <span className="mute sm">الباقي <Num v={l.packs - l.returned_packs} /> {l.pack_name}</span></span>} />)}
       <div className="row"><span>قيمة المرتجع</span><b><Money m={value} /></b></div>
       {sale && doc.party && <Field label="كم أعدت له الآن؟ والباقي يُخصم من حسابه" value={refund} set={setRefund} money />}
-      {sale && <Choice label="من أين أعدت المبلغ؟" value={account} set={setAccount} options={ACCOUNTS} />}
+      {sale && (!doc.party || !!parseMoney(refund)) && <Choice label="من أين أعدت المبلغ؟" value={account} set={setAccount} options={ACCOUNTS} />}
     </Form></Sheet>;
 }

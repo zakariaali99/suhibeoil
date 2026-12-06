@@ -36,14 +36,14 @@ export function shiftDays(date: string, by: number): string {
 }
 export const today = (): string => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Tripoli" });
 
-export type PeriodKey = "day" | "yesterday" | "week" | "month" | "last" | "all" | "custom";
+export type PeriodKey = "day" | "yesterday" | "week" | "d30" | "month" | "last" | "all" | "custom";
 export type Range = { start: string; end: string };
 
 export function rangeOf(key: PeriodKey, now = today()): Range {
   const first = now.slice(0, 8) + "01", lastEnd = shiftDays(first, -1);
   return {
     day: { start: now, end: now }, yesterday: { start: shiftDays(now, -1), end: shiftDays(now, -1) },
-    week: { start: shiftDays(now, -6), end: now }, month: { start: first, end: now },
+    week: { start: shiftDays(now, -6), end: now }, d30: { start: shiftDays(now, -29), end: now }, month: { start: first, end: now },
     last: { start: lastEnd.slice(0, 8) + "01", end: lastEnd }, all: { start: "", end: "" }, custom: { start: "", end: "" },
   }[key];
 }

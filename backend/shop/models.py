@@ -151,11 +151,28 @@ class ProductPack(Record):
     product = models.ForeignKey(Product, models.CASCADE, related_name="packs")
     name = models.CharField(max_length=30)
     size = models.PositiveIntegerField()
+    retail_price = money(null=True, blank=True)
+    wholesale_price = money(null=True, blank=True)
+    bulk_price = money(null=True, blank=True)
+
+    def price_for(self, tier):
+        """Its own price, or the unit price times its size."""
+        own = getattr(self, f"{tier}_price")
+        if own:
+            return own
+        unit = self.product.price_for(tier)
+        return unit and unit * self.size
 
     class Meta:
         constraints = [
             models.UniqueConstraint(fields=["product", "name"], name="pack_name_unique"),
             models.CheckConstraint(condition=Q(size__gt=1), name="pack_size_gt_1"),
+        ] + [
+            models.CheckConstraint(
+                condition=Q(**{f"{field}__isnull": True}) | Q(**{f"{field}__gt": 0}),
+                name=f"pack_{field}_positive",
+            )
+            for field in ("retail_price", "wholesale_price", "bulk_price")
         ]
 
 
@@ -197,8 +214,9 @@ class Document(Record):
         OPENING_STOCK = "opening_stock", "مخزون افتتاحي"
         ADJUSTMENT = "adjustment", "تسوية جرد"
         TRANSFER = "transfer", "نقل مال"
-        CASH_COUNT = "cash_count", "إقفال اليوم"
+        CASH_COUNT = "cash_count", "عدّ الدرج"
         FREIGHT = "freight", "مصاريف شحنة"
+        PRICE_FIX = "price_fix", "تصحيح سعر شراء"
 
     kind = models.CharField(max_length=20, choices=Kind.choices)
     number = models.PositiveIntegerField()
@@ -207,6 +225,7 @@ class Document(Record):
     # The sale a receipt or a return belongs to, the purchase a payment belongs to.
     source = models.ForeignKey("self", models.PROTECT, null=True, related_name="children")
     total = money(default=0)
+    discount = money(default=0)  # a sale's total is its lines less this
     # How much of it is covered. Derived: only shop.settlement writes it.
     settled = money(default=0)
     counted = money(null=True)  # the drawer, when a day is closed

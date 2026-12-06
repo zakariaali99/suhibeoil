@@ -194,8 +194,9 @@ def _settle(document, kind, party, user, amount, account):
 
 @transaction.atomic
 def sell(*, user, lines, party=None, tier=None, paid=ZERO, account="cash", date=None, notes="",
-         expected_total=None, request_id=None):
-    """lines: [{product, packs, pack_id?, unit_price?}]. Only the owner may set unit_price."""
+         discount=ZERO, expected_total=None, request_id=None):
+    """lines: [{product, packs, pack_id?, unit_price?}]. Only the owner may set unit_price or
+    take a discount off the whole invoice."""
     if done := _already_done(Kind.SALE, request_id):
         return done
     _require_lines(lines)
@@ -215,6 +216,15 @@ def sell(*, user, lines, party=None, tier=None, paid=ZERO, account="cash", date=
         _move_out(line, line.quantity)
 
     total = document.lines.aggregate(total=Sum("total"))["total"]
+    discount = to_mill(discount)
+    if discount:
+        if not user.is_owner:
+            raise BusinessError("الخصم للمالك فقط.")
+        if not 0 < discount < total:
+            raise BusinessError("الخصم أكبر من صفر وأقل من قيمة الفاتورة.")
+        total -= discount
+        document.discount = discount
+        document.save(update_fields=["discount"])
     _set_total(document, total)
     if expected_total is not None and total != expected_total:
         raise BusinessError("تغيّر سعر أحد المنتجات. حدّث الصفحة وراجع الفاتورة.")
@@ -242,10 +252,17 @@ def _sale_price(user, product, tier, item):
         if not user.is_owner:
             raise BusinessError("تغيير السعر للمالك فقط.")
         return _positive(item["unit_price"], f"سعر «{product}» يجب أن يكون أكبر من صفر.")
-    base = product.price_for(tier)
+    if item.get("pack_id"):
+        pack = ProductPack.objects.filter(pk=item["pack_id"], product=product).first()
+        if not pack:
+            raise BusinessError(f"هذه العبوة لا تخص «{product}».")
+        pack.product = product
+        base = pack.price_for(tier)
+    else:
+        base = product.price_for(tier)
     if not base:
         raise BusinessError(f"لا يوجد سعر لهذا النوع من البيع للمنتج «{product}».")
-    return base * _pack(product, item.get("pack_id"))[1]
+    return base
 
 
 @transaction.atomic
@@ -262,13 +279,17 @@ def return_sale(*, user, sale, lines, refund=ZERO, account="cash", date=None, no
                              notes=notes, request_id=request_id)
     if document.date < sale.date:
         raise BusinessError("تاريخ المرتجع قبل تاريخ البيع.")
+    lines_total = sale.total + sale.discount
     for position, item in enumerate(lines):
         source = item["line"]
         if source.document_id != sale.pk:
             raise BusinessError("البند لا يخص هذه الفاتورة.")
         back = _returned(source)
+        # A discount on the invoice lowered every line in proportion; so does the return.
+        price = (to_mill(source.unit_price * sale.total / lines_total) if sale.discount
+                 else source.unit_price)
         line = _add_line(document, position, products[source.product_id], item["packs"],
-                         source.unit_price, source_line=source)
+                         price, source_line=source)
         left = source.quantity - back["quantity"]
         if line.quantity > left:
             raise BusinessError(f"المتبقي القابل للإرجاع من «{source.product}» هو {left}.")
@@ -332,18 +353,23 @@ def purchase(*, user, party, lines, paid=ZERO, account="cash", freight=ZERO,
 
 
 def _receive(document, products, lines, freight=ZERO):
-    """Each line carries its share of the freight, by value; the last takes what rounding left."""
+    """Each line carries its share of the freight, by value (by quantity when all of it came
+    free); the last takes what rounding left. A zero price is a gift from the supplier."""
     received = []
     for position, item in enumerate(lines):
         product = products[item["product"].pk]
-        price = _positive(item["unit_price"], f"تكلفة «{product}» يجب أن تكون أكبر من صفر.")
+        price = to_mill(item["unit_price"])
+        if price < 0:
+            raise BusinessError(f"تكلفة «{product}» لا تكون سالبة.")
         line = _add_line(document, position, product, item["packs"], price,
                          pack_id=item.get("pack_id"))
         received.append(line)
     total = sum(line.total for line in received)
+    weight = (lambda line: line.total / total) if total else (
+        lambda line: Decimal(line.quantity) / sum(x.quantity for x in received))
     left = freight
     for line in received:
-        share = left if line is received[-1] else to_mill(freight * line.total / total)
+        share = left if line is received[-1] else to_mill(freight * weight(line))
         left -= share
         _move_in(line, line.quantity, line.total + share)
     _set_total(document, total)
@@ -369,13 +395,64 @@ def return_purchase(*, user, source, lines, date=None, notes="", request_id=None
             raise BusinessError("البند لا يخص هذا الشراء.")
         left = original.quantity + _returned(original)["quantity"]  # returns are negative
         line = _add_line(document, position, products[original.product_id], item["packs"],
-                         original.unit_price, source_line=original)
+                         current_price(original), source_line=original)
         if line.quantity > left:
             raise BusinessError(f"المتبقي القابل للإرجاع من «{original.product}» هو {left}.")
         _move_out(line, line.quantity)
     total = document.lines.aggregate(total=Sum("total"))["total"]
     _set_total(document, total)
     _charge(document, party, total)
+    _settle_account(party, document)
+    return document
+
+
+def current_price(line):
+    """What a purchase line costs now: its price, or the latest correction of it."""
+    fix = Line.objects.filter(
+        source_line=line, document__kind=Kind.PRICE_FIX, document__voided_at=None
+    ).order_by("-created_at").first()
+    return fix.unit_price if fix else line.unit_price
+
+
+@transaction.atomic
+def fix_purchase_price(*, user, line, unit_price, date=None, notes="", request_id=None):
+    """A purchase line was written at the wrong price. The supplier's account takes the whole
+    difference. The goods still on hand take their share into stock value; the goods already
+    sold take the rest into profit, as a cost they had and nobody counted."""
+    if done := _already_done(Kind.PRICE_FIX, request_id):
+        return done
+    source = _lock_open_document(line.document, Kind.PURCHASE)
+    party = _lock_party(source.party)
+    product = _lock_products([line.product_id])[line.product_id]
+    line = Line.objects.get(pk=line.pk)
+    unit_price = to_mill(unit_price)
+    if unit_price < 0:
+        raise BusinessError("السعر لا يكون سالباً.")
+    kept = line.quantity + _returned(line)["quantity"]  # returns are negative
+    if kept <= 0:
+        raise BusinessError("كل هذه الكمية أُرجعت للمورد.")
+    old = current_price(line)
+    if unit_price == old:
+        raise BusinessError("هذا هو السعر المسجل.")
+    packs = kept // line.pack_size
+    difference = to_mill((unit_price - old) * packs)
+    document = _new_document(Kind.PRICE_FIX, user, party=party, source=source,
+                             total=abs(difference), date=date, notes=notes, request_id=request_id)
+    if document.date < source.date:
+        raise BusinessError("تاريخ التصحيح قبل تاريخ الشراء.")
+    fix = Line.objects.create(
+        document=document, product=product, source_line=line, position=0,
+        pack_name=line.pack_name, pack_size=line.pack_size, packs=packs, quantity=0,
+        unit_price=unit_price, total=difference,
+    )
+    on_hand, value = product.stock()
+    here = min(kept, max(on_hand, 0))
+    in_stock = difference if here == kept else to_mill(difference * here / kept)
+    in_stock = max(in_stock, -value)  # stock is never worth less than nothing
+    if in_stock:
+        StockMovement.objects.create(document=document, line=fix, product=product, quantity=0,
+                                     value=in_stock)
+    _charge(document, party, -difference)
     _settle_account(party, document)
     return document
 

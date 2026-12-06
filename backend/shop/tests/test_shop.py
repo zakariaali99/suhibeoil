@@ -810,6 +810,100 @@ class CatalogueTests(Base):
             self.assertEqual((row["quantity"], row["sales"], row["profit"]), (4, 600, 200))
 
 
+class OneManShopTests(Base):
+    """What the owner asked for after using it: fixing his own typing, discounts, cartons."""
+
+    def assertBooksBalance(self):
+        pos, pro = reports.position(), reports.profit()
+        cash = sum(pos["cash"].values())
+        capital = sum(d.total for d in Document.objects.filter(kind=Kind.CAPITAL, voided_at=None))
+        self.assertEqual(cash + pos["owed_to_us"] - pos["we_owe"] + pos["stock_value"],
+                         capital - pro["drawings"] + pro["net_profit"])
+
+    def test_wrong_purchase_price_is_fixed_after_some_was_sold(self):
+        bought = self.stock_up(10, 10)  # meant 100
+        self.sell(4, paid=600)
+        line = bought.lines.get()
+        sv.fix_purchase_price(user=self.owner, line=line, unit_price=D(100))
+        self.assertEqual(self.supplier.balance(), D(-1000))
+        self.assertEqual(self.oil.stock(), (6, D(600)))
+        self.assertEqual(reports.profit()["net_profit"], D(200))  # 600 - 4 x 100
+        self.assertBooksBalance()
+
+    def test_price_fix_lowers_supplier_debt_and_purchase_return_uses_it(self):
+        bought = self.stock_up(10, 100)  # meant 90
+        line = bought.lines.get()
+        fix = sv.fix_purchase_price(user=self.owner, line=line, unit_price=D(90))
+        self.assertEqual(self.supplier.balance(), D(-900))
+        self.assertEqual(self.oil.stock(), (10, D(900)))
+        sv.return_purchase(user=self.owner, source=bought, lines=[dict(line=line, packs=2)])
+        self.assertEqual(self.supplier.balance(), D(-720))
+        self.assertEqual(self.api_doc(bought)["lines"][0]["returned_packs"], 2)
+        self.assertBooksBalance()
+        with self.assertRaises(BusinessError):
+            sv.fix_purchase_price(user=self.owner, line=line, unit_price=D(90))
+        self.void(fix)
+
+    def api_doc(self, document):
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        return client.get(f"/api/documents/{document.pk}/").data
+
+    def test_discount_lowers_total_and_returns_in_proportion(self):
+        self.stock_up(10, 100)
+        sale = self.sell(2, party=self.ali, discount=D(30))  # 300 - 30
+        self.assertEqual(sale.total, D(270))
+        self.assertEqual(self.ali.balance(), D(270))
+        sv.return_sale(user=self.owner, sale=sale, lines=[dict(line=sale.lines.get(), packs=1)])
+        self.assertEqual(self.ali.balance(), D(135))
+        self.assertEqual(reports.profit()["net_profit"], D(35))
+        with self.assertRaises(BusinessError):
+            self.sell(1, user=self.seller, discount=D(5))
+        with self.assertRaises(BusinessError):
+            self.sell(1, discount=D(150))
+
+    def test_carton_has_its_own_price(self):
+        pack = self.oil.packs.create(name="كرتونة", size=6, retail_price=D(800))
+        self.stock_up(12, 100)
+        sale = sv.sell(user=self.owner, lines=[dict(product=self.oil, packs=1, pack_id=pack.pk)], paid=800)
+        self.assertEqual(sale.total, D(800))
+        wholesale = sv.sell(user=self.owner, tier="wholesale", paid=780,
+                            lines=[dict(product=self.oil, packs=1, pack_id=pack.pk)])
+        self.assertEqual(wholesale.total, D(780))  # no own wholesale price: 6 x 130
+
+    def test_free_goods_lower_the_average_cost(self):
+        sv.purchase(user=self.owner, party=self.supplier, freight=D(12), lines=[
+            dict(product=self.oil, packs=10, unit_price=D(100)),
+            dict(product=self.oil, packs=2, unit_price=D(0))])
+        self.assertEqual(self.oil.stock(), (12, D(1012)))
+        self.assertEqual(self.supplier.balance(), D(-1000))
+        gift = sv.purchase(user=self.owner, party=self.supplier, freight=D(6),
+                           lines=[dict(product=self.oil, packs=3, unit_price=D(0))])
+        self.assertEqual(gift.total, 0)
+        self.assertEqual(self.oil.stock(), (15, D(1018)))
+
+    def test_product_card_and_search_and_export(self):
+        bought = self.stock_up(10, 100, notes="فاتورة المورد 7781")
+        self.sell(3, party=self.ali)
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        moves = client.get(f"/api/products/{self.oil.pk}/moves/").data
+        self.assertEqual([m["left"] for m in moves], [7, 10])
+        self.assertEqual(moves[0]["party"], "محمد علي")
+        found = client.get("/api/documents/?q=7781").data["results"]
+        self.assertEqual([d["id"] for d in found], [str(bought.pk)])
+        by_product = client.get("/api/documents/?kind=sale&q=" + "زيت").data
+        self.assertEqual(by_product["count"], 1)
+        sheet = client.get("/api/documents/export/?kind=sale")
+        self.assertEqual(sheet.status_code, 200)
+        text = sheet.content.decode("utf-8-sig")
+        self.assertIn("محمد علي", text)
+        self.assertNotIn("7781", text)
+        client.force_authenticate(self.seller)
+        self.assertEqual(client.get("/api/documents/export/").status_code, 403)
+        self.assertEqual(client.get(f"/api/products/{self.oil.pk}/moves/").status_code, 403)
+
+
 class ConcurrencyTests(TransactionTestCase):
     def race(self, task):
         def run(_):

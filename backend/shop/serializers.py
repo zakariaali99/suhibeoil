@@ -61,8 +61,11 @@ class GradeSerializer(UniqueNameMixin, s.ModelSerializer):
 class PackSerializer(s.ModelSerializer):
     class Meta:
         model = ProductPack
-        fields = ["id", "name", "size"]
-        extra_kwargs = {"size": {"min_value": 2}}
+        fields = ["id", "name", "size", "retail_price", "wholesale_price", "bulk_price"]
+        extra_kwargs = {"size": {"min_value": 2}, **{
+            f"{tier}_price": {"min_value": Decimal("0.001"), "required": False}
+            for tier in Tier.values
+        }}
 
 
 class ProductSerializer(s.ModelSerializer):
@@ -148,7 +151,8 @@ class ProductSerializer(s.ModelSerializer):
         # Past lines keep their own copy of the pack name and size.
         product.packs.exclude(name__in=[pack["name"] for pack in packs]).delete()
         for pack in packs:
-            product.packs.update_or_create(name=pack["name"], defaults={"size": pack["size"]})
+            prices = {f"{tier}_price": pack.get(f"{tier}_price") for tier in Tier.values}
+            product.packs.update_or_create(name=pack["name"], defaults={"size": pack["size"], **prices})
 
 
 class PartySerializer(UniqueNameMixin, s.ModelSerializer):
@@ -246,7 +250,8 @@ class LineSerializer(s.ModelSerializer):
                   "unit_price", "total", "source_line", "returned_packs"]
 
     def get_returned_packs(self, line):
-        return sum(back.packs for back in line.returns.all() if not back.document.voided_at)
+        return sum(back.packs for back in line.returns.all()
+                   if not back.document.voided_at and back.document.kind != Document.Kind.PRICE_FIX)
 
 
 class DocumentSerializer(s.ModelSerializer):
@@ -264,7 +269,7 @@ class DocumentSerializer(s.ModelSerializer):
     class Meta:
         model = Document
         fields = ["id", "kind", "kind_name", "number", "date", "party", "party_name", "source",
-                  "total", "paid", "freight", "remaining", "status", "account", "counted", "category", "notes", "created_by", "created_at", "voided_at",
+                  "total", "discount", "paid", "freight", "remaining", "status", "account", "counted", "category", "notes", "created_by", "created_at", "voided_at",
                   "voided_by", "void_reason", "lines"]
 
     def get_paid(self, document):
@@ -335,7 +340,7 @@ class SaleItemInput(ItemInput):
 
 
 class CostedItemInput(ItemInput):
-    unit_price = money()
+    unit_price = money(min_value=0)  # zero: free goods from the supplier
 
 
 class ReturnItemInput(s.Serializer):
@@ -347,6 +352,7 @@ class SaleInput(CashOperation):
     party = record(Party, required=False, allow_null=True)
     tier = s.ChoiceField(Tier.choices, required=False)
     paid = money(default=0, min_value=0)
+    discount = money(default=0, min_value=0)
     expected_total = money(required=False, min_value=0)
     lines = SaleItemInput(many=True)
 
@@ -363,6 +369,11 @@ class PurchaseInput(CashOperation):
     freight_account = s.ChoiceField(CashEntry.Account.choices, default="cash")
     paid = money(default=0, min_value=0)
     lines = CostedItemInput(many=True)
+
+
+class PriceFixInput(Operation):
+    line = record(Line)
+    unit_price = money(min_value=0)
 
 
 class PurchaseReturnInput(Operation):
@@ -439,6 +450,7 @@ class DocumentFilter(PeriodInput):
     status = s.ChoiceField(["open", "unpaid", "partial", "paid", "voided"], required=False)
     account = s.ChoiceField(CashEntry.Account.choices, required=False)
     q = s.CharField(required=False, max_length=100)
+    product = s.UUIDField(required=False)
 
 
 class ProductReportInput(PeriodInput):

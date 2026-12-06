@@ -41,10 +41,18 @@ def profit(start=None, end=None):
 
     sales = total(Kind.SALE) - total(Kind.SALE_RETURN)
     cost = -stock_value(Kind.SALE, Kind.SALE_RETURN)
+    # A corrected purchase price: what the supplier is owed changed by more than the stock
+    # still on hand did; the rest was the cost of goods already sold.
+    price_fixes = PartyEntry.objects.filter(
+        _between("document__", start, end), document__voided_at=None,
+        document__kind=Kind.PRICE_FIX,
+    ).aggregate(t=Sum("amount"))["t"] or ZERO
     differences = (
         stock_value(Kind.ADJUSTMENT)
         + total(Kind.PURCHASE_RETURN)
         + stock_value(Kind.PURCHASE_RETURN)
+        + stock_value(Kind.PRICE_FIX)
+        + price_fixes
     )
     expenses = total(Kind.EXPENSE)
     cash = CashEntry.objects.filter(

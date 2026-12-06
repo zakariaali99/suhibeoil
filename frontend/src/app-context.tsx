@@ -1,5 +1,5 @@
-import { createContext, useContext, useRef, useState } from "react";
-import { api, ApiError, newId, type Label, type Me, type Party, type Product, type Tier } from "./api";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { api, ApiError, newId, type Label, type Me, type Party, type Position, type Product, type Tier } from "./api";
 import type { Cart } from "./cart";
 
 export const TIERS: Record<Tier, string> = { retail: "تجزئة", wholesale: "جملة", bulk: "جملة الجملة" };
@@ -11,6 +11,19 @@ export type App = {
 };
 export const AppContext = createContext<App>(null as unknown as App);
 export const useApp = () => useContext(AppContext);
+
+/** Money in each place and debts both ways, now. Only the owner may read it. */
+export function usePosition() {
+  const { owner, version } = useApp();
+  const [position, setPosition] = useState<Position | null>(null);
+  useEffect(() => {
+    if (!owner) return;
+    let live = true;
+    api<Position>("reports/position/").then((p) => live && setPosition(p), () => undefined);
+    return () => { live = false; };
+  }, [owner, version]);
+  return position;
+}
 
 /**
  * Sends an operation exactly once. If no answer came back, the same request with the same id is kept
