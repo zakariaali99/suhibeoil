@@ -21,10 +21,10 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
     return () => { live = false; };
   }, [id, version]);
   if (!doc) return <Sheet title="لحظة…" onClose={onClose}>{error && <p className="err">{error}</p>}</Sheet>;
-  if (mode === "void") return <VoidSheet doc={doc} onClose={() => setMode("")} done={() => { setMode(""); toast("أُلغي"); }} />;
+  if (mode === "void") return <VoidSheet doc={doc} onClose={() => setMode("")} done={() => { setMode(""); toast("حُذفت"); onClose(); }} />;
   if (mode === "copy") return <VoidSheet copy doc={doc} onClose={() => setMode("")} done={() => {
     const { cart, missing } = cartFromSale(doc, products, parties.find((p) => p.id === doc.party) ?? null);
-    toast(missing ? `${missing} صنف لم يعد موجوداً، أضفه بنفسك` : "أُلغيت. صحّح النسخة وكمّل البيع"); editSale(cart);
+    toast(missing ? `${missing} صنف لم يعد موجوداً، أضفه بنفسك` : "حُذفت. صحّح النسخة وكمّل البيع"); editSale(cart);
   }} />;
   if (mode === "pay" && doc.party) return <ReceiptSheet kind={doc.kind === "purchase" || (doc.kind === "opening_balance" && fromApi(doc.total) < 0) ? "payment" : "receipt"} party={parties.find((p) => p.id === doc.party)} invoice={doc.id} onClose={() => setMode("")} />;
   if (fixing) return <PriceFixSheet doc={doc} line={fixing} onClose={() => setFixing(null)} done={(fix) => { setFixing(null); toast("صُحّح السعر"); openDoc(fix.id); }} />;
@@ -43,7 +43,7 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
   return (
     <Sheet title={<>{doc.kind_name} <Num v={doc.number} /></>} onClose={onClose}>
       {first && doc.kind === "sale" && !doc.voided_at && <div className="pour"><Can p={first} /></div>}
-      {doc.voided_at && <p className="warn">ملغى: {doc.void_reason}</p>}
+      {doc.voided_at && <p className="warn">محذوفة: {doc.void_reason}</p>}
       <div className="slip">
         <div className="row"><b>{doc.party_name ?? (doc.kind === "sale" ? "زبون عابر" : doc.category)}</b><span className="mute n">{doc.date}</span></div>
         {doc.lines.map((l) => <div className="row" key={l.id}><span><Num v={l.packs} /> {l.pack_name} <ProductName name={l.product_name} grade={l.product_grade} />{doc.kind === "price_fix" && <> بسعر <Money m={fromApi(l.unit_price)} /></>}{l.returned_packs > 0 && <span className="bad sm"> رجع <Num v={l.returned_packs} /></span>}
@@ -65,8 +65,8 @@ export function DocSheet({ id, onClose }: { id: string; onClose: () => void }) {
       <div className="pair"><button className="btn" onClick={() => window.print()}>اطبع</button><button className="btn" onClick={() => void copyText(text, toast)}>انسخ للواتساب</button></div>
       {owner && !doc.voided_at && <div className="pair">
         {RETURNS[doc.kind] && returnable && <button className="btn" onClick={() => setMode("return")}>مرتجع</button>}
-        {!settlementOfWalkIn && doc.kind !== "freight" && <button className="btn give" onClick={() => setMode("void")}>إلغاء</button>}</div>}
-      {owner && !doc.voided_at && doc.kind === "sale" && !doc.lines.some((l) => l.returned_packs) && <button className="btn" onClick={() => setMode("copy")}>فيها خطأ؟ ألغِ وانسخ للتصحيح</button>}
+        {!settlementOfWalkIn && doc.kind !== "freight" && <button className="btn give" onClick={() => setMode("void")}>احذف</button>}</div>}
+      {owner && !doc.voided_at && doc.kind === "sale" && !doc.lines.some((l) => l.returned_packs) && <button className="btn" onClick={() => setMode("copy")}>فيها خطأ؟ احذفها وانسخ للتصحيح</button>}
       {createPortal(<PrintPage doc={doc} />, document.getElementById("root")!)}
     </Sheet>
   );
@@ -76,7 +76,7 @@ function PrintPage({ doc }: { doc: Doc }) {
   const total = fromApi(doc.total), left = fromApi(doc.remaining);
   return (
     <div id="print">
-      <header><div><img src="/logo.svg" alt="" /><h1>صهيب للزيوت</h1><p>{doc.kind_name} رقم {doc.number}{doc.voided_at ? " (ملغى)" : ""}</p></div><div><p>{doc.date}</p><p>{doc.party_name ?? "زبون عابر"}</p></div></header>
+      <header><div><img src="/logo.svg" alt="" /><h1>صهيب للزيوت</h1><p>{doc.kind_name} رقم {doc.number}{doc.voided_at ? " (محذوفة)" : ""}</p></div><div><p>{doc.date}</p><p>{doc.party_name ?? "زبون عابر"}</p></div></header>
       {doc.lines.length > 0 && <table><thead><tr><th>الصنف</th><th>العبوة</th><th>العدد</th><th>السعر</th><th>الإجمالي</th></tr></thead>
         <tbody>{doc.lines.map((l) => <tr key={l.id}><td><ProductName name={l.product_name} grade={l.product_grade} /></td><td>{l.pack_name}</td><td>{l.packs}</td><td>{plain(fromApi(l.unit_price))}</td><td>{plain(fromApi(l.total))}</td></tr>)}</tbody></table>}
       {fromApi(doc.discount) > 0 && <p>خصم: {plain(fromApi(doc.discount))} د.ل</p>}
@@ -89,12 +89,13 @@ function PrintPage({ doc }: { doc: Doc }) {
 }
 
 function VoidSheet({ doc, copy, onClose, done }: { doc: Doc; copy?: boolean; onClose: () => void; done: () => void }) {
-  const { send, busy, locked, error, setError } = useSubmit();
+  const { send, busy, locked, error } = useSubmit();
   const [reason, setReason] = useState("");
-  return <Sheet title={`إلغاء ${doc.kind_name} ${doc.number}`} onClose={onClose} locked={busy || locked}>
-    <p className="mute">ترجع البضاعة والمبالغ كما كانت، ويبقى الرقم في السجل مكتوباً عليه «ملغى».{copy && " ثم تُفتح نسخة منها في البيع لتصححها."}{doc.kind === "sale" && doc.party && " والإيصالات المسجلة بعدها تبقى رصيداً في حسابه."}</p>
-    <Form error={error} busy={busy} locked={locked} button="ألغِ الآن" onSubmit={() => { if (!reason.trim()) return setError("اكتب سبب الإلغاء."); void send(`documents/${doc.id}/void/`, { reason }, done); }}>
-      <Field label="السبب" value={reason} set={setReason} autoFocus /></Form></Sheet>;
+  return <Sheet title={`تحذف ${doc.kind_name} ${doc.number}؟`} onClose={onClose} locked={busy || locked}>
+    <p>ترجع البضاعة والمبالغ كما كانت قبلها، وتختفي من القوائم.{copy && " ثم تُفتح نسخة منها في البيع لتصححها."}{doc.kind === "sale" && doc.party && " والإيصالات المسجلة بعدها تبقى رصيداً في حسابه."}</p>
+    <p className="sm mute">تجدها بعد ذلك من زر التصفية ← «المحذوفة».</p>
+    <Form error={error} busy={busy} locked={locked} button="نعم، احذف" onSubmit={() => void send(`documents/${doc.id}/void/`, { reason }, done)}>
+      <Field label="السبب (اختياري)" value={reason} set={setReason} /></Form></Sheet>;
 }
 
 /** The supplier's real price, typed wrong at the time. The difference goes to his account and the cost. */

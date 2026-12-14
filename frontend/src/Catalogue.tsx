@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Label, Product } from "./api";
 import { useApp, useSubmit } from "./app-context";
 import { normalizeName } from "./money";
+import { DeleteButton } from "./Delete";
 import { Choice, Field, Form, Icon, Sheet } from "./ui";
 
 /** "5w30" finds "5W-30": letters and digits are what matters. */
@@ -79,5 +80,6 @@ function LabelForm({ list, label, onClose }: { list: ListName; label: Label | nu
   return <Sheet title={label ? `تعديل ${label.name}` : `${TEXT[list].one.slice(2)} جديدة`} onClose={onClose} locked={busy}>
     <Form error={error} busy={busy} button="احفظ" onSubmit={() => { if (!name.trim()) return setError("اكتب الاسم."); void send(label ? `${list}/${label.id}/` : list + "/", { name, is_active: active === "yes" }, onClose, label ? "PATCH" : "POST"); }}>
       <Field label="الاسم" value={name} set={setName} placeholder={TEXT[list].example} maxLength={list === "grades" ? 20 : 100} autoFocus />
-      {label && <Choice label="في القائمة" value={active} set={setActive} options={[["yes", "ظاهرة"], ["no", "موقوفة، لا تظهر لمنتج جديد"]]} />}</Form></Sheet>;
+      {label && <Choice label="في القائمة" value={active} set={setActive} options={[["yes", "ظاهرة"], ["no", "موقوفة، لا تظهر لمنتج جديد"]]} />}</Form>
+    {label && <DeleteButton path={`${list}/${label.id}/`} name={label.name} kind={list === "brands" ? "الشركة" : "اللزوجة"} done={onClose} />}</Sheet>;
 }

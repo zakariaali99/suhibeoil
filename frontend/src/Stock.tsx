@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, type ApiError, type Doc, type Move, type Product, type Tier } from "./api";
 import { TIERS, useApp, usePosition, useSubmit } from "./app-context";
 import { unitCost } from "./cart";
+import { DeleteButton } from "./Delete";
 import { ListsSheet, matchesProduct, PickLabel, useFilters } from "./Catalogue";
 import { editable, fromApi, parseCount, parseMoney, plain, toApi, today } from "./money";
 import { useBackButton } from "./phone";
@@ -75,7 +76,7 @@ function Detail({ p, shown, back }: { p: Product; shown: boolean; back: () => vo
           {!all && (moves?.length ?? 0) > 12 && <button className="btn" onClick={() => setAll(true)}>اعرض كل الحركات ({moves!.length})</button>}</>}
       </div>
       {owner && <div className="pfoot"><div className="pair"><button className="btn gold" disabled={!p.is_active} onClick={() => setSheet("receive")}>وصلت بضاعة</button><button className="btn" onClick={() => setSheet("count")}>جرد</button></div></div>}
-      {sheet === "edit" && <ProductForm product={p} onClose={() => setSheet("")} onSaved={() => setSheet("")} />}
+      {sheet === "edit" && <ProductForm product={p} onClose={() => setSheet("")} onSaved={() => setSheet("")} onDeleted={back} />}
       {sheet === "receive" && <ReceiveSheet start={p} onClose={() => setSheet("")} />}
       {sheet === "count" && <CountSheet p={p} onClose={() => setSheet("")} />}
     </aside>
@@ -198,7 +199,7 @@ function ProductFields({ d, set, editing, photo }: { d: Draft; set: (d: Draft) =
   </>;
 }
 
-function ProductForm({ product, onClose, onSaved }: { product?: Product; onClose: () => void; onSaved: (p: Product) => void }) {
+function ProductForm({ product, onClose, onSaved, onDeleted }: { product?: Product; onClose: () => void; onSaved: (p: Product) => void; onDeleted?: () => void }) {
   const { toast } = useApp();
   const { send, busy, error, setError } = useSubmit();
   const [d, setD] = useState(() => draftOf(product));
@@ -214,7 +215,7 @@ function ProductForm({ product, onClose, onSaved }: { product?: Product; onClose
   return <Sheet title={product ? "تعديل المنتج" : "منتج جديد"} onClose={onClose} locked={busy} dirty={touched}><Form error={error} busy={busy} button={product ? "احفظ" : "أضف المنتج"} onSubmit={submit}>
     <ProductFields d={d} set={(x) => { setD(x); setTouched(true); }} editing={!!product} photo={!product} />
     {!product && <p className="sm mute">وصلتك منه كمية الآن؟ سجّلها من «وصلت بضاعة»، وفيها تضيف المنتج الجديد مع الكمية والصورة مرة واحدة.</p>}
-  </Form></Sheet>;
+  </Form>{product && <DeleteButton path={`products/${product.id}/`} name={product.title} kind="المنتج" done={() => { onClose(); onDeleted?.(); }} />}</Sheet>;
 }
 
 // --- receiving: from a supplier, or what was there before the system ------------------------

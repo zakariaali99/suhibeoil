@@ -58,6 +58,8 @@ class Named(Record):
     name = models.CharField(max_length=200)
     search_name = models.CharField(max_length=200, unique=True, editable=False)
     is_active = models.BooleanField(default=True)
+    # Deleted by the owner: gone from every list, kept so old invoices still read right.
+    deleted_at = models.DateTimeField(null=True, blank=True, editable=False)
 
     class Meta:
         abstract = True
@@ -70,6 +72,8 @@ class Named(Record):
     def save(self, *args, **kwargs):
         self.name = " ".join(self.name.split())
         self.search_name = self.key(self.name)
+        if self.deleted_at:  # frees the name for a new record
+            self.search_name = f"{self.search_name}~{self.pk}"[:200]
         super().save(*args, **kwargs)
 
     def __str__(self):

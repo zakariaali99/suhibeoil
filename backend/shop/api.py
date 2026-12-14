@@ -136,9 +136,18 @@ class RecordViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.Cre
                     mixins.UpdateModelMixin, viewsets.GenericViewSet):
     def get_queryset(self):
         queryset = super().get_queryset()
+        if self.action == "list":
+            queryset = queryset.filter(deleted_at=None)
         if search := self.request.query_params.get("q"):
             queryset = queryset.filter(search_name__contains=normalize_name(search))
         return queryset
+
+    def destroy(self, request, pk=None):
+        """Deleted for the owner; kept underneath so old invoices still read right."""
+        if not request.user.is_owner:
+            raise PermissionDenied(IsOwner.message)
+        services.delete_record(self.get_object())
+        return Response(status=204)
 
 
 class BrandViewSet(RecordViewSet):
@@ -299,9 +308,9 @@ class DocumentViewSet(viewsets.ReadOnlyModelViewSet):
     @staticmethod
     def _with_status(queryset, status):
         if not status:
-            return queryset
+            return queryset.filter(voided_at=None)  # deleted ones only when asked for
         if status == "voided":
-            return queryset.filter(kind__in=sz.OWED).exclude(voided_at=None)
+            return queryset.exclude(voided_at=None)
         queryset = queryset.filter(kind__in=sz.OWED, voided_at=None).annotate(size=Abs("total"))
         return queryset.filter({
             "open": Q(settled__lt=F("size")), "unpaid": Q(settled=0, size__gt=0),
@@ -327,13 +336,13 @@ class DocumentViewSet(viewsets.ReadOnlyModelViewSet):
         out = csv.writer(response)
         out.writerow(["النوع", "الرقم", "التاريخ", "الاسم", "الأصناف", "الخصم", "المجموع",
                       "المدفوع", "الباقي", "الحالة", "ملاحظة"])
-        states = {"paid": "خالصة", "partial": "جزئية", "unpaid": "غير مدفوعة", "voided": "ملغاة"}
+        states = {"paid": "خالصة", "partial": "جزئية", "unpaid": "غير مدفوعة", "voided": "محذوفة"}
         for row in rows:
             items = "، ".join(f"{line['packs']} {line['pack_name']} {line['product_name']} "
                              f"{line['product_grade']}".strip() for line in row["lines"])
             out.writerow([row["kind_name"], row["number"], row["date"], row["party_name"] or "",
                           items, row["discount"], row["total"], row["paid"], row["remaining"],
-                          states.get(row["status"], "ملغى" if row["voided_at"] else ""), row["notes"]])
+                          states.get(row["status"], "محذوفة" if row["voided_at"] else ""), row["notes"]])
         return response
 
     @action(detail=True, methods=["post"], permission_classes=[IsOwner])

@@ -12,7 +12,7 @@ const KINDS: Record<Side, [string, string][]> = {
   sales: [["sale", "فواتير البيع"], ["receipt", "إيصالات القبض"]],
   purchases: [["purchase", "فواتير الشراء"], ["payment", "دفعات للموردين"]],
 };
-const STATUSES: [string, string][] = [["", "الكل"], ["open", "لم تكتمل"], ["unpaid", "غير مدفوعة"], ["partial", "جزئية"], ["paid", "خالصة"], ["voided", "ملغاة"]];
+const STATUSES: [string, string][] = [["", "الكل"], ["open", "لم تكتمل"], ["unpaid", "غير مدفوعة"], ["partial", "جزئية"], ["paid", "خالصة"], ["voided", "المحذوفة"]];
 
 export const Invoices = ({ nav }: { nav: ReactNode }) => <DocList nav={nav} side="sales" />;
 export const Purchases = ({ nav }: { nav: ReactNode }) => <DocList nav={nav} side="purchases" />;
@@ -32,9 +32,9 @@ function DocList({ nav, side }: { nav: ReactNode; side: Side }) {
   const { start, end, pick, label, key: period, reset } = usePeriod("all");
   useEffect(() => { const t = setTimeout(() => setSlowQ(q.trim()), 250); return () => clearTimeout(t); }, [q]);
   const invoice = kind === "sale" || kind === "purchase";
-  const statusName = invoice && status ? STATUSES.find(([k]) => k === status)?.[1] : "";
+  const statusName = (invoice || status === "voided") && status ? STATUSES.find(([k]) => k === status)?.[1] : "";
   const active = (period !== "all" ? 1 : 0) + (statusName ? 1 : 0) + (account ? 1 : 0);
-  const filters = (n?: number) => query({ kind, status: invoice ? status : "", account, q: slowQ, start, end, ...(n ? { page: String(n) } : {}) });
+  const filters = (n?: number) => query({ kind, status: invoice || status === "voided" ? status : "", account, q: slowQ, start, end, ...(n ? { page: String(n) } : {}) });
   const first = "documents/" + filters(1);
   useEffect(() => {
     let live = true;
@@ -59,7 +59,7 @@ function DocList({ nav, side }: { nav: ReactNode; side: Side }) {
         <div className="finder"><div className="inline"><Search value={q} set={setQ} label={side === "sales" ? "اسم أو هاتف أو رقم أو صنف" : "مورد أو رقم فاتورته أو صنف"} /><button className={"chip sq has-count" + (active ? " on" : "")} aria-expanded={more} aria-label="تصفية" onClick={() => setMore(!more)}><Icon name="filter" />{active > 0 && <i className="count">{active}</i>}</button></div>
           {more && <div className="filters">
             <h3>الفترة</h3>{pick}
-            {invoice && <><h3>السداد</h3><div className="chips" role="group" aria-label="السداد">{STATUSES.map(([k, text]) => <button key={k} className="chip" aria-pressed={status === k} onClick={() => setStatus(k)}>{text}</button>)}</div></>}
+            {<><h3>{invoice ? "السداد" : "الحالة"}</h3><div className="chips" role="group" aria-label="السداد">{(invoice ? STATUSES : STATUSES.filter(([k]) => k === "" || k === "voided")).map(([k, text]) => <button key={k} className="chip" aria-pressed={status === k} onClick={() => setStatus(k)}>{text}</button>)}</div></>}
             <Choice label="طريقة الدفع" value={account} set={setAccount} options={[["", "الكل"], ...ACCOUNTS]} />
             <div className="inline">{active > 0 && <button className="btn ghost" onClick={() => { reset(); setStatus(""); setAccount(""); }}>امسح الكل</button>}<button className="btn gold" onClick={() => setMore(false)}>تم</button></div>
           </div>}</div>
@@ -80,5 +80,5 @@ export function DocRow({ d, open }: { d: Doc; open: () => void }) {
     <span className="sm mute">{d.kind_name} <Num v={d.number} />، <span className="n">{d.date}</span></span>
     {d.status === "partial" && <span className="prog" aria-hidden="true"><i style={{ width: `${100 * (1 - left / Math.abs(total))}%` }} /></span>}</span>
     <span className="end fix">{d.kind !== "adjustment" && <span className={"amt" + (d.voided_at ? " gone" : "")}><Money m={Math.abs(total)} /></span>}
-      {d.status ? <Status status={d.status} left={left} /> : d.voided_at && <span className="badge voided">ملغى</span>}</span></button>;
+      {d.status ? <Status status={d.status} left={left} /> : d.voided_at && <span className="badge voided">محذوفة</span>}</span></button>;
 }

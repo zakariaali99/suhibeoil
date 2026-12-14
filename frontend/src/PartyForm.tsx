@@ -2,10 +2,11 @@ import { useState } from "react";
 import type { Party, Tier } from "./api";
 import { TIERS, useApp, useSubmit } from "./app-context";
 import { editable, latinDigits, parseMoney, toApi } from "./money";
+import { DeleteButton } from "./Delete";
 import { Choice, Field, Form, Sheet } from "./ui";
 
-export function PartyForm({ party, customer, supplier, onClose, onSaved }: {
-  party?: Party; customer?: boolean; supplier?: boolean; onClose: () => void; onSaved: (p: Party) => void;
+export function PartyForm({ party, customer, supplier, onClose, onSaved, onDeleted }: {
+  party?: Party; customer?: boolean; supplier?: boolean; onClose: () => void; onSaved: (p: Party) => void; onDeleted?: () => void;
 }) {
   const { owner } = useApp();
   const { send, busy, error, setError } = useSubmit();
@@ -38,6 +39,7 @@ export function PartyForm({ party, customer, supplier, onClose, onSaved }: {
         </>}
         <Field label="ملاحظات" value={notes} set={setNotes} />
       </Form>
+      {party && owner && <DeleteButton path={`parties/${party.id}/`} name={party.name} kind={party.is_customer ? "الزبون" : "المورد"} done={() => { onClose(); onDeleted?.(); }} />}
     </Sheet>
   );
 }

@@ -382,11 +382,13 @@ class ApiTests(Base):
         self.api.patch(f"/api/products/{self.oil.pk}/", {"stock": 999}, format="json")
         self.assertEqual(self.oil.stock()[0], 10)
 
-    def test_nothing_can_be_deleted_legacy(self):
+    def test_entries_are_never_erased(self):
+        """Documents and users have no delete; a product still in stock is refused."""
         self.api.force_authenticate(self.owner)
-        for path in (f"products/{self.oil.pk}", f"parties/{self.ali.pk}",
-                     f"documents/{Document.objects.first().pk}", f"users/{self.seller.pk}"):
+        for path in (f"documents/{Document.objects.first().pk}", f"users/{self.seller.pk}"):
             self.assertEqual(self.api.delete(f"/api/{path}/").status_code, 405, path)
+        self.assertEqual(self.api.delete(f"/api/products/{self.oil.pk}/").status_code, 400)
+        self.assertEqual(self.oil.stock()[0], 10)
 
     def test_last_owner_stays(self):
         self.api.force_authenticate(self.owner)
@@ -472,10 +474,10 @@ class ApiTests(Base):
 
     def test_document_lists_and_void(self):
         sale = self.sell(1, party=self.ali)
-        self.assertEqual(self.post(self.owner, f"documents/{sale.pk}/void").status_code, 400)
-        response = self.post(self.owner, f"documents/{sale.pk}/void", reason="خطأ")
+        response = self.post(self.owner, f"documents/{sale.pk}/void")  # deleting needs no reason
         self.assertEqual(response.data["voided_by"], "owner")
-        self.assertEqual(self.api.get("/api/documents/?kind=sale").data["count"], 1)
+        self.assertEqual(self.api.get("/api/documents/?kind=sale").data["count"], 0)
+        self.assertEqual(self.api.get("/api/documents/?kind=sale&status=voided").data["count"], 1)
         self.assertEqual(
             len(self.api.get(f"/api/parties/{self.ali.pk}/statement/").data), 2)
 
@@ -951,3 +953,53 @@ class BackupTests(TransactionTestCase):
             with closing(sqlite3.connect(copy)) as db:
                 self.assertEqual(db.execute("select name from shop_product").fetchall(), [("زيت",)])
             self.assertEqual(copy.suffix, ".sqlite3")
+
+
+class DeleteTests(Base):
+    """The owner deletes what he no longer wants to see; the books do not move."""
+
+    def setUp(self):
+        super().setUp()
+        self.client = APIClient()
+        self.client.force_authenticate(self.owner)
+
+    def test_product_with_stock_is_refused_then_deleted_after_count(self):
+        self.stock_up(4, 100)
+        sale = self.sell(1, paid=150)
+        before = reports.profit()["net_profit"]
+        response = self.client.delete(f"/api/products/{self.oil.pk}/")
+        self.assertEqual(response.status_code, 400)
+        sv.adjust_stock(user=self.owner, product=self.oil, counted=0, reason="تالف")
+        self.assertEqual(self.client.delete(f"/api/products/{self.oil.pk}/").status_code, 204)
+        names = [p["name"] for p in self.client.get("/api/products/").data]
+        self.assertNotIn(self.oil.name, names)
+        self.assertEqual(self.client.get(f"/api/documents/{sale.pk}/").data["lines"][0]["product_name"],
+                         self.oil.name)
+        self.assertEqual(reports.profit()["net_profit"], before - 300)  # the count, not the delete
+        again = Product.objects.create(name=self.oil.name, retail_price=150)  # the name is free
+        self.assertNotEqual(again.pk, self.oil.pk)
+
+    def test_customer_with_debt_is_refused(self):
+        self.stock_up()
+        self.sell(1, party=self.ali)
+        self.assertEqual(self.client.delete(f"/api/parties/{self.ali.pk}/").status_code, 400)
+        fresh = Party.objects.create(name="زبون جديد", phone="0919999999")
+        self.assertEqual(self.client.delete(f"/api/parties/{fresh.pk}/").status_code, 204)
+        self.assertNotIn("زبون جديد", [p["name"] for p in self.client.get("/api/parties/").data])
+        Party.objects.create(name="زبون جديد", phone="0919999999")  # name and phone are free
+
+    def test_seller_cannot_delete(self):
+        client = APIClient()
+        client.force_authenticate(self.seller)
+        fresh = Party.objects.create(name="زبون")
+        self.assertEqual(client.delete(f"/api/parties/{fresh.pk}/").status_code, 403)
+
+    def test_deleted_invoice_leaves_the_list_and_needs_no_reason(self):
+        self.stock_up()
+        sale = self.sell(1, paid=150)
+        sv.void(user=self.owner, document=sale, reason="")
+        listed = [d["id"] for d in self.client.get("/api/documents/?kind=sale").data["results"]]
+        self.assertNotIn(str(sale.pk), listed)
+        deleted = self.client.get("/api/documents/?kind=sale&status=voided").data["results"]
+        self.assertEqual([d["id"] for d in deleted], [str(sale.pk)])
+        self.assertEqual(self.oil.stock()[0], 10)

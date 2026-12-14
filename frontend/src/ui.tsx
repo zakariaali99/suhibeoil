@@ -183,7 +183,7 @@ export const Back = ({ onClick }: { onClick: () => void }) => <button className=
 export const PLACES: [string, string][] = [["cash", "الدرج"], ["bank", "المصرف"], ["card", "البطاقة"]];
 export const ACCOUNTS: [string, string][] = [["cash", "نقداً"], ["bank", "تحويل مصرفي"], ["card", "بطاقة"]];
 
-const STATUS = { paid: "خالصة", partial: "جزئية", unpaid: "غير مدفوعة", voided: "ملغاة" };
+const STATUS = { paid: "خالصة", partial: "جزئية", unpaid: "غير مدفوعة", voided: "محذوفة" };
 export const Status = ({ status, left }: { status: keyof typeof STATUS; left: Mills }) => (
   <span className={"badge " + status}>{status === "partial" ? <>باقي <Money m={left} /></> : STATUS[status]}</span>
 );

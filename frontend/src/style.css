@@ -220,3 +220,4 @@ a.chip{display:inline-grid;place-items:center;text-decoration:none;color:inherit
 .has-count{position:relative}.has-count .count{position:absolute;top:-6px;inset-inline-start:-6px;min-width:20px;height:20px;border-radius:10px;background:var(--fg);color:var(--bg);font:600 12px/20px inherit;font-style:normal;text-align:center;padding-inline:5px}
 .filters{display:grid;gap:10px;background:var(--card);border-radius:18px;padding:14px 16px;margin-top:10px}.filters h3{margin:4px 0 0;font-size:15px;color:var(--mute,inherit)}.filters .chips{flex-wrap:wrap;overflow:visible}.filters>.inline{gap:10px;margin-top:4px}.filters>.inline .btn{flex:1}
 .btn.ghost{background:transparent;border:1.5px solid var(--line);color:inherit}
+.btn.del{background:transparent;border:1.5px solid var(--bad,#b42318);color:var(--bad,#b42318);margin-top:6px}

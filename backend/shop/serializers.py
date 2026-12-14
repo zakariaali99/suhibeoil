@@ -436,7 +436,7 @@ class AdjustmentInput(s.Serializer):
 
 
 class VoidInput(s.Serializer):
-    reason = s.CharField(max_length=300)
+    reason = s.CharField(max_length=300, required=False, allow_blank=True, default="")
 
 
 class PeriodInput(s.Serializer):

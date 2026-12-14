@@ -13,10 +13,12 @@ from django.utils import timezone
 from . import settlement
 from .models import (
     Allocation,
+    Brand,
     CashEntry,
     Closing,
     Counter,
     Document,
+    Grade,
     Line,
     Party,
     PartyEntry,
@@ -457,6 +459,38 @@ def fix_purchase_price(*, user, line, unit_price, date=None, notes="", request_i
     return document
 
 
+# --- deleting records -------------------------------------------------------
+
+
+@transaction.atomic
+def delete_record(record):
+    """Hide a product, customer, supplier, company or viscosity for good. Nothing it touched
+    is rewritten: its invoices keep its name, and the books stay as they were."""
+    record = type(record).objects.select_for_update().get(pk=record.pk)
+    if record.deleted_at:
+        return record
+    if isinstance(record, Product):
+        left, _ = record.stock()
+        if left:
+            raise BusinessError(f"باقي منه {left} في المخزن. اعمل له جرد للصفر أولاً، ثم احذفه.")
+    elif isinstance(record, Party):
+        balance = record.balance()
+        if balance:
+            side = "عليه" if balance > 0 else "له"
+            raise BusinessError(f"{side} {abs(balance).normalize():f} د.ل في حسابه. سوِّ الحساب أولاً، ثم احذفه.")
+    else:
+        field = "brand" if isinstance(record, Brand) else "grade"
+        used = Product.objects.filter(**{field: record}, deleted_at=None).count()
+        if used:
+            raise BusinessError(f"فيها {used} منتج. احذفها أو غيّر شركتها ولزوجتها أولاً.")
+    record.deleted_at = timezone.now()
+    record.is_active = False
+    if isinstance(record, Party):
+        record.phone = None  # frees the number for someone new
+    record.save()
+    return record
+
+
 # --- money -----------------------------------------------------------------
 
 
@@ -624,22 +658,20 @@ def _lock_open_document(document, kind=None):
     if kind and document.kind != kind:
         raise BusinessError("نوع المستند غير صحيح.")
     if document.voided_at:
-        raise BusinessError("هذا المستند ملغى.")
+        raise BusinessError("هذا المستند محذوف.")
     return document
 
 
 @transaction.atomic
 def void(*, user, document, reason):
     """Cancel by writing opposite entries. The document and its number stay."""
-    reason = reason.strip()
-    if not reason:
-        raise BusinessError("اكتب سبب الإلغاء.")
+    reason = reason.strip() or "حُذفت"
     document = _lock_open_document(document)
     _refuse_closed(document.date)
     _refuse_void_of_settlement(document)
     children = list(document.children.filter(voided_at=None))
     if any(child.kind in (Kind.SALE_RETURN, Kind.PURCHASE_RETURN) for child in children):
-        raise BusinessError("ألغِ المرتجعات المرتبطة أولاً.")
+        raise BusinessError("احذف المرتجعات المرتبطة أولاً.")
     party = None
     if document.party_id:
         party = Party.objects.select_for_update().get(pk=document.party_id)
@@ -652,7 +684,7 @@ def void(*, user, document, reason):
 
 def _refuse_void_of_settlement(document):
     if document.kind == Kind.FREIGHT:
-        raise BusinessError("هذه المصاريف دخلت في تكلفة البضاعة؛ ألغِ الشراء نفسه.")
+        raise BusinessError("هذه المصاريف دخلت في تكلفة البضاعة؛ احذف فاتورة الشراء نفسها.")
     _refuse_void_of_walk_in(document)
 
 
@@ -661,7 +693,7 @@ def _refuse_void_of_walk_in(document):
     if document.source_id and not document.party_id and document.kind in (
         Kind.RECEIPT, Kind.PAYMENT
     ):
-        raise BusinessError("هذه دفعة زبون غير مسجل؛ ألغِ الفاتورة نفسها.")
+        raise BusinessError("هذه دفعة زبون غير مسجل؛ احذف الفاتورة نفسها.")
 
 
 def _reverse(document, user, reason):

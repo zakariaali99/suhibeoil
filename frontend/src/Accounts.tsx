@@ -89,7 +89,7 @@ function Account({ party, shown, back }: { party: Party; shown: boolean; back: (
       </div>
       {(sheet === "receipt" || sheet === "payment") && <ReceiptSheet kind={sheet} party={party} onClose={() => setSheet("")} />}
       {sheet === "statement" && rows && <StatementSheet party={party} rows={rows} onClose={() => setSheet("")} />}
-      {sheet === "edit" && <PartyForm party={party} onClose={() => setSheet("")} onSaved={() => setSheet("")} />}
+      {sheet === "edit" && <PartyForm party={party} onClose={() => setSheet("")} onSaved={() => setSheet("")} onDeleted={back} />}
       {sheet === "opening" && <OpeningSheet party={party} onClose={() => setSheet("")} />}
     </aside>
   );
